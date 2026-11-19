@@ -164,6 +164,8 @@ function annihilate(state, player, powers, event) {
     }
   }
   target.population = Math.max(0, target.population - result.ruined.length * CONFIG.powers.peopleLostPerRuin);
+  // A shattered shield is switched off, so its sound and visuals stop too.
+  if (result.shieldBroken) return [result, { type: 'shieldOff', playerId: target.playerId }];
   return [result];
 }
 
@@ -239,7 +241,8 @@ export function tick(state, dt) {
           if (b.state === 'intact') continue;
           if (Math.hypot(b.x - x, b.z - z) > p.nurtureRadius) continue;
           if (b.state === 'ruined') { b.state = 'rebuilding'; b.progress = 0; }
-          else if (b.state === 'damaged') { b.state = 'rebuilding'; b.progress = p.damagedStartProgress; }          growBuilding(b, p.rebuildSpeed * dt, player, results);
+          else if (b.state === 'damaged') { b.state = 'rebuilding'; b.progress = p.damagedStartProgress; }
+          growBuilding(b, p.rebuildSpeed * dt, player, results);
         }
       }
     }

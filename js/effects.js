@@ -1,8 +1,11 @@
 // =============================================================
-// effects.js — visuals that respond to the game:
+// effects.js — visuals (and the sounds that go with them) that
+// respond to the game:
 //   • the crimson charge orb, inward wind, darkening sky over the target
-//   • the energy column, flash, shockwave, dust, embers, ashfall
-//   • the shield dome (flares and cracks when hit)
+//   • the energy column falling from the sky, flash, shockwave, dust,
+//     embers, a burnt crater, ashfall
+//   • the shield dome (rises when raised, flares and cracks when hit,
+//     shatters when it gives out)
 //   • nurture's golden light and rising motes
 //   • a grey puff when a power fails
 //
@@ -16,6 +19,13 @@ import { chargeProgress, powerSettings } from './rules.js';
 
 const CRIMSON = new THREE.Color().setRGB(3.2, 0.25, 0.18);
 const GOLD = new THREE.Color().setRGB(2.4, 1.6, 0.55);
+const ASH = new THREE.Color(0x8d8580);
+const SMOKE = new THREE.Color(0x6a6060);
+const DARK_SMOKE = new THREE.Color(0x4a4040);
+const WHITE_SPARK = new THREE.Color().setRGB(2.5, 2.2, 2);
+const HOT_CRATER = new THREE.Color().setRGB(3.2, 1.1, 0.3);     // freshly burnt ground
+const COLD_CRATER = new THREE.Color().setRGB(0.03, 0.02, 0.02); // ...once it has cooled
+const COLUMN_HEIGHT = 140; // the strike column reaches far into the sky
 
 // ---------- A pool of soft glowing particles ----------
 // Particles are recycled (oldest first) so the count never exceeds `max`.
@@ -77,6 +87,7 @@ class ParticlePool {
   }
 
   // o = { x,y,z, vx,vy,vz, life, size, endSize, alpha, color:THREE.Color, gravity, drag }
+  // The color is copied, so the same Color object can be reused for many spawns.
   spawn(o) {
     const i = this.next;
     this.next = (this.next + 1) % this.max;
@@ -172,6 +183,8 @@ const DOME_FRAGMENT = /* glsl */ `
     gl_FragColor = vec4(col * uOpacity, 1.0);
   }`;
 
+// ---------- Procedural textures (drawn on canvases, no image files) ----------
+
 function radialTexture(inner, outer) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -184,23 +197,49 @@ function radialTexture(inner, outer) {
   return new THREE.CanvasTexture(c);
 }
 
+// A ragged burn mark: several overlapping soft blobs. White, so the
+// material's color decides how hot or cold it looks; the shape is in the alpha.
+function scorchTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 14; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = i === 0 ? 0 : 10 + Math.random() * 20;
+    const x = 64 + Math.cos(a) * d;
+    const y = 64 + Math.sin(a) * d;
+    const r = i === 0 ? 40 : 14 + Math.random() * 16;
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, 'rgba(255,255,255,0.55)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+  }
+  return new THREE.CanvasTexture(c);
+}
+
 // ---------- The effects manager ----------
 
 export class Effects {
-  constructor(titan, world, audio) {
+  constructor(titan, world, audio, localId) {
     this.titan = titan;
     this.scene = titan.scene;
     this.world = world;
     this.audio = audio;
+    this.localId = localId;
+    this.state = null;
 
     const max = CONFIG.effects.maxParticles;
     this.glow = new ParticlePool(this.scene, Math.floor(max * 0.6), true);  // embers, sparks, motes
     this.dust = new ParticlePool(this.scene, Math.floor(max * 0.4), false); // dust, smoke, ash
 
     this.cloudTexture = radialTexture('rgba(0,0,0,1)', 'rgba(0,0,0,0)');
-    this.transients = [];   // short-lived meshes (columns, shockwaves)
+    this.scorchTexture = scorchTexture();
+    this.transients = [];   // short-lived meshes (columns, shockwaves, craters)
+    this.pending = [];      // things scheduled to happen a moment later
     this.ashfalls = [];     // ash falling over struck cities
     this.impactShake = 0;
+    this.rumbleTime = 0;
     this.bloomBoost = 0;
     this.flashEl = document.getElementById('flash');
     this.flash = 0;
@@ -210,22 +249,30 @@ export class Effects {
     this.scene.add(this.flashLight);
 
     this.perPlayer = new Map();
-    this._tmpColor = new THREE.Color();
+
+    // Reusable math objects, so busy frames don't create garbage.
+    this._v = new THREE.Vector3();
+    this._dir = new THREE.Vector3();
+    this._color = new THREE.Color();
+    this._size = new THREE.Vector2();
   }
 
   // Builds the per-player visuals for the current players (call each round).
   reset(state) {
+    this.state = state;
     for (const v of this.perPlayer.values()) {
       for (const obj of Object.values(v)) {
-        if (obj && obj.isObject3D) {
-          this.scene.remove(obj);
-          if (obj.geometry) obj.geometry.dispose();
-          if (obj.material) obj.material.dispose();
-        }
+        if (!obj || !obj.isObject3D) continue;
+        this.scene.remove(obj);
+        obj.traverse((o) => {
+          if (o.geometry) o.geometry.dispose();
+          if (o.material) o.material.dispose();
+        });
       }
     }
     this.perPlayer.clear();
     for (const player of state.players) this.perPlayer.set(player.id, this._makePlayerVisuals(player, state));
+    this._prewarm();
   }
 
   _makePlayerVisuals(player, state) {
@@ -280,6 +327,7 @@ export class Effects {
     );
     v.dome.position.set(city.centerX, CONFIG.world.plazaHeight, city.centerZ);
     v.dome.visible = false;
+    v.domeRise = 1; // 0 → 1 while the dome rises out of the ground
 
     // Nurture: a soft golden cone of light from the palm to the ground.
     v.beamUniforms = { uColor: { value: GOLD.clone() }, uOpacity: { value: 0 }, uTime: { value: 0 } };
@@ -304,36 +352,141 @@ export class Effects {
     return v;
   }
 
+  // Shaders are compiled the first time something is drawn, which causes a
+  // visible hitch (for example on the very first strike). Compiling them
+  // all up front, while the world is being built, avoids that.
+  _prewarm() {
+    const temp = [this._makeColumn(), this._makeRing(0xffffff), this._makeScorch(1)];
+    temp.forEach((m) => this.scene.add(m));
+    const shown = [];
+    for (const v of this.perPlayer.values()) {
+      for (const obj of [v.orb, v.cloud, v.warnRing, v.dome, v.beam]) {
+        if (!obj.visible) { obj.visible = true; shown.push(obj); }
+      }
+    }
+    const renderer = this.titan.renderer;
+    try {
+      // Compile for the same kind of image the bloom pass draws into.
+      renderer.setRenderTarget(this.titan.composer.renderTarget1);
+      renderer.compile(this.scene, this.titan.camera);
+    } catch (error) {
+      console.warn('Shader prewarm skipped:', error); // only an optimization
+    } finally {
+      renderer.setRenderTarget(null);
+    }
+    shown.forEach((obj) => (obj.visible = false));
+    temp.forEach((m) => {
+      this.scene.remove(m);
+      m.geometry.dispose();
+      m.material.dispose();
+    });
+  }
+
+  // ---------- Small builders ----------
+
+  // The strike's energy column (a tall open cylinder, base at y = 0).
+  _makeColumn() {
+    return new THREE.Mesh(
+      new THREE.CylinderGeometry(1, 1, 1, 32, 1, true).translate(0, 0.5, 0),
+      new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: CRIMSON.clone() }, uOpacity: { value: 0 }, uTime: { value: 0 } },
+        vertexShader: BEAM_VERTEX, fragmentShader: BEAM_FRAGMENT,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      })
+    );
+  }
+
+  // A flat glowing ring lying on the ground (shockwaves).
+  _makeRing(color) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.82, 1, 96),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    return ring;
+  }
+
+  // A burnt crater lying on the ground.
+  _makeScorch(radius) {
+    const scorch = new THREE.Mesh(
+      new THREE.PlaneGeometry(radius * 2.6, radius * 2.6),
+      new THREE.MeshBasicMaterial({
+        map: this.scorchTexture, color: HOT_CRATER.clone(), transparent: true, opacity: 0,
+        depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4,
+      })
+    );
+    scorch.rotation.x = -Math.PI / 2;
+    scorch.rotation.z = Math.random() * Math.PI * 2;
+    return scorch;
+  }
+
+  // Adds a mesh that lives for `seconds`. Each frame `update(t, time)` is
+  // called with t going 0 → 1; afterwards the mesh is removed and freed.
+  _addTransient(mesh, seconds, update) {
+    this.scene.add(mesh);
+    this.transients.push({ mesh, life: 0, max: seconds, update });
+  }
+
+  // Runs `fn` after `seconds`.
+  _later(seconds, fn) {
+    this.pending.push({ wait: seconds, fn });
+  }
+
+  // Where a sound happens, for the audio engine (see audio.js):
+  // pan from its position on screen, and how near it is to YOUR city.
+  // Pass `near` to override (e.g. 1 for sounds in your own hand).
+  _place(x, z, near = null) {
+    const p = this._v.set(x, 0, z).project(this.titan.camera);
+    const pan = THREE.MathUtils.clamp(p.x, -1, 1) * CONFIG.audio.stereoWidth;
+    if (near === null) {
+      const home = this.state?.cities[this.localId];
+      const d = home ? Math.hypot(x - home.centerX, z - home.centerZ) : 0;
+      const R = CONFIG.world.cityRadius;
+      near = 1 - THREE.MathUtils.smoothstep(d, R, R + 50);
+    }
+    return { pan, near };
+  }
+
   // ---------- Reacting to rule results ----------
 
-  handleResults(results, state, localId) {
+  handleResults(results, state, localId = this.localId) {
+    this.state = state;
+    this.localId = localId;
     for (const r of results) {
       const v = this.perPlayer.get(r.playerId);
       const isLocal = r.playerId === localId;
       switch (r.type) {
         case 'chargeStarted': {
           const player = state.players.find((p) => p.id === r.playerId);
-          this.audio.startCharge(powerSettings(player).chargeTime);
+          // Your own charge sounds as if it's in your hand; a rival's comes from theirs.
+          const place = v ? this._place(v.lastHand.x, v.lastHand.z, isLocal ? 1 : null) : undefined;
+          this.audio.startCharge(r.playerId, powerSettings(player).chargeTime, place);
           break;
         }
         case 'fizzle':
-          if (v) this._burst(v.lastOrb, 40, CRIMSON, 6, 0.8, this.glow);
-          if (v) this._burst(v.lastOrb, 16, new THREE.Color(0x4a4040), 2, 1.6, this.dust, 2.5);
-          this.audio.fizzle();
+          if (v) {
+            this._burst(v.lastOrb, 40, CRIMSON, 6, 0.8, this.glow);
+            this._burst(v.lastOrb, 16, DARK_SMOKE, 2, 1.6, this.dust, 2.5);
+          }
+          this.audio.stopCharge(r.playerId);
+          this.audio.fizzle(v ? this._place(v.lastOrb.x, v.lastOrb.z, isLocal ? 1 : null) : undefined);
           break;
         case 'strike':
-          this._strike(r, state);
+          this._strike(r, state, v, isLocal);
           break;
         case 'shieldOn':
+          this._shieldUp(r.playerId, state);
+          if (isLocal) this.audio.setShield(true);
+          break;
         case 'shieldOff':
-          if (isLocal) this.audio.setShield(r.type === 'shieldOn');
+          if (isLocal) this.audio.setShield(false);
           break;
         case 'nurtureOn':
         case 'nurtureOff':
           if (isLocal) this.audio.setNurture(r.type === 'nurtureOn');
           break;
         case 'rebuilt':
-          this._burst(new THREE.Vector3(r.x, 2, r.z), 14, GOLD, 3, 1.2, this.glow, 0.5, -1.5);
+          this._burst(this._v.set(r.x, 2, r.z), 14, GOLD, 3, 1.2, this.glow, 0.5, -1.5);
           if (isLocal) this.audio.chime();
           break;
         case 'crumbled': {
@@ -345,10 +498,12 @@ export class Effects {
               x: r.x + (Math.random() - 0.5) * 2, y: gy + 0.5 + Math.random() * 3, z: r.z + (Math.random() - 0.5) * 2,
               vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 2, vz: (Math.random() - 0.5) * 2,
               life: 3 + Math.random() * 2, size: 1.5, endSize: 5, alpha: 0.7,
-              color: new THREE.Color().setRGB(shade * 1.1, shade, shade * 0.9), gravity: -0.2, drag: 1,
+              color: this._color.setRGB(shade * 1.1, shade, shade * 0.9), gravity: -0.2, drag: 1,
             });
           }
-          if (Math.random() < 0.3) this._burst(new THREE.Vector3(r.x, gy + 1, r.z), 3, new THREE.Color().setRGB(2.5, 0.8, 0.2), 4, 1.5, this.glow, 0.3, 4);
+          if (Math.random() < 0.3) {
+            this._burst(this._v.set(r.x, gy + 1, r.z), 3, this._color.setRGB(2.5, 0.8, 0.2), 4, 1.5, this.glow, 0.3, 4);
+          }
           break;
         }
         case 'crumbleStart':
@@ -361,7 +516,7 @@ export class Effects {
           break;
         case 'powerFailed':
           // A sputter of grey smoke from the hand.
-          if (v) this._burst(v.lastHand, 24, new THREE.Color(0x6a6060), 3, 1.4, this.dust, 2.2, -0.5);
+          if (v) this._burst(v.lastHand, 24, SMOKE, 3, 1.4, this.dust, 2.2, -0.5);
           if (isLocal) this.audio.fail();
           break;
       }
@@ -370,63 +525,100 @@ export class Effects {
 
   // Spray of particles from a point.
   _burst(at, count, color, speed, life, pool, size = 0.6, gravity = 3) {
+    const { x, y, z } = at; // copied first: `at` may be a reused vector
     for (let i = 0; i < count; i++) {
-      const dir = new THREE.Vector3().randomDirection();
+      const dir = this._dir.randomDirection();
       pool.spawn({
-        x: at.x, y: at.y, z: at.z,
+        x, y, z,
         vx: dir.x * speed * (0.4 + Math.random()), vy: dir.y * speed * (0.4 + Math.random()), vz: dir.z * speed * (0.4 + Math.random()),
         life: life * (0.6 + Math.random() * 0.6), size, endSize: size * 1.8, color, gravity, drag: 1.5,
       });
     }
   }
 
-  _strike(r, state) {
+  // A shield is raised: the dome rises out of the ground with a ring of light.
+  _shieldUp(playerId, state) {
+    const v = this.perPlayer.get(playerId);
+    const city = state.cities[playerId];
+    if (!v || !city) return;
+    v.domeRise = 0;
+    const R = CONFIG.world.cityRadius + 3;
+    const ring = this._makeRing(v.domeUniforms.uColor.value);
+    ring.position.set(city.centerX, CONFIG.world.plazaHeight + 0.15, city.centerZ);
+    this._addTransient(ring, 0.8, (t) => {
+      ring.scale.setScalar(2 + t * (R - 2));
+      ring.material.opacity = (1 - t) * 1.2;
+    });
+    this.audio.shieldUp(this._place(city.centerX, city.centerZ));
+  }
+
+  // A shield that couldn't pay for the hit bursts into shards of light.
+  _shatter(playerId, state) {
+    const v = this.perPlayer.get(playerId);
+    const city = state.cities[playerId];
+    if (!v || !city) return;
+    const R = CONFIG.world.cityRadius + 3;
+    const color = v.domeUniforms.uColor.value;
+    for (let i = 0; i < 140; i++) {
+      // A random point on the dome's surface; shards fly outward from it.
+      const dir = this._dir.randomDirection();
+      dir.y = Math.abs(dir.y);
+      const speed = 5 + Math.random() * 7;
+      this.glow.spawn({
+        x: city.centerX + dir.x * R, y: CONFIG.world.plazaHeight + dir.y * R, z: city.centerZ + dir.z * R,
+        vx: dir.x * speed, vy: dir.y * speed + 3, vz: dir.z * speed,
+        life: 1.4 + Math.random() * 0.8, size: 0.45 + Math.random() * 0.3, endSize: 0.1,
+        color, gravity: 9, drag: 0.6,
+      });
+    }
+  }
+
+  // The strike: the column falls from the sky, then the impact.
+  _strike(r, state, v, isLocal) {
     const fx = CONFIG.effects;
     const groundY = Math.max(0, this.world.getGroundHeight(r.x, r.z));
-    const at = new THREE.Vector3(r.x, groundY, r.z);
 
-    // 1. The energy column slams down.
-    const column = new THREE.Mesh(
-      new THREE.CylinderGeometry(1, 1, 1, 32, 1, true).translate(0, 0.5, 0),
-      new THREE.ShaderMaterial({
-        uniforms: { uColor: { value: CRIMSON.clone() }, uOpacity: { value: 1 }, uTime: { value: 0 } },
-        vertexShader: BEAM_VERTEX, fragmentShader: BEAM_FRAGMENT,
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      })
-    );
-    column.position.copy(at);
-    this.scene.add(column);
-    this.transients.push({
-      mesh: column, life: 0, max: 0.75,
-      update: (t, time) => {
-        const width = r.radius * (t < 0.15 ? 0.25 + t * 3 : 0.7 * (1 - t) + 0.1);
-        column.scale.set(width, 140 * Math.min(1, t * 10), width);
-        column.material.uniforms.uOpacity.value = 1.6 * (1 - t);
-        column.material.uniforms.uTime.value = time;
-      },
+    // The release: the charge sound stops with a crack from the striking hand.
+    this.audio.stopCharge(r.playerId);
+    if (v) this.audio.release(this._place(v.lastOrb.x, v.lastOrb.z, isLocal ? 1 : null));
+
+    // 1. The energy column falls from the sky and slams into the ground.
+    const column = this._makeColumn();
+    column.position.set(r.x, groundY, r.z);
+    const drop = fx.columnDropSeconds;
+    const total = drop + 0.75;
+    this._addTransient(column, total, (t, time) => {
+      const seconds = t * total;
+      const fallen = Math.min(1, seconds / drop);    // 0 = still in the sky, 1 = landed
+      const after = Math.max(0, (seconds - drop) / 0.75); // 0 → 1 after landing
+      const width = r.radius * (after < 0.15 ? 0.25 + after * 3 : 0.7 * (1 - after) + 0.1);
+      column.position.y = groundY + COLUMN_HEIGHT * (1 - fallen);
+      column.scale.set(width, COLUMN_HEIGHT, width);
+      column.material.uniforms.uOpacity.value = 1.6 * (1 - after);
+      column.material.uniforms.uTime.value = time;
     });
 
-    // 2. Flash, bloom spike, shake.
+    // 2–4. Everything else happens when it lands.
+    this._later(drop, () => this._impact(r, state, groundY));
+  }
+
+  _impact(r, state, groundY) {
+    const fx = CONFIG.effects;
+    const place = this._place(r.x, r.z);
+
+    // Flash, bloom spike, shake (stronger the nearer it is to you).
     this.flashLight.position.set(r.x, groundY + 8, r.z);
     this.flashLight.intensity = r.blocked ? 12000 : 30000;
     this.flash = r.blocked ? 0.25 : 0.55;
     this.bloomBoost = 1.6;
-    this.impactShake = fx.impactShake;
+    this.impactShake = fx.impactShake * (0.55 + 0.6 * place.near);
 
-    // 3. Shockwave ring along the ground.
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.82, 1, 96),
-      new THREE.MeshBasicMaterial({ color: r.blocked ? 0xffffff : 0xff6a3a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
-    );
-    ring.rotation.x = -Math.PI / 2;
+    // Shockwave ring along the ground.
+    const ring = this._makeRing(r.blocked ? 0xffffff : 0xff6a3a);
     ring.position.set(r.x, groundY + 0.3, r.z);
-    this.scene.add(ring);
-    this.transients.push({
-      mesh: ring, life: 0, max: 1.1,
-      update: (t) => {
-        ring.scale.setScalar(1 + t * r.radius * 4.5);
-        ring.material.opacity = (1 - t) * 1.5;
-      },
+    this._addTransient(ring, 1.1, (t) => {
+      ring.scale.setScalar(1 + t * r.radius * 4.5);
+      ring.material.opacity = (1 - t) * 1.5;
     });
 
     const defender = r.targetId ? this.perPlayer.get(r.targetId) : null;
@@ -434,9 +626,12 @@ export class Effects {
       // The dome flares and cracks instead.
       defender.domeUniforms.uFlare.value = 1;
       defender.domeUniforms.uCrack.value = 1;
-      this._burst(new THREE.Vector3(r.x, CONFIG.world.cityRadius * 0.9, r.z), 80, new THREE.Color().setRGB(2.5, 2.2, 2), 14, 1, this.glow, 0.5, 6);
+      this._burst(this._v.set(r.x, CONFIG.world.cityRadius * 0.9, r.z), 80, WHITE_SPARK, 14, 1, this.glow, 0.5, 6);
     } else {
-      if (r.shieldBroken && defender) defender.domeUniforms.uCrack.value = 1;
+      if (r.shieldBroken && defender) {
+        defender.domeUniforms.uCrack.value = 1;
+        this._shatter(r.targetId, state);
+      }
       // Dust rolls outward.
       for (let i = 0; i < 160; i++) {
         const a = Math.random() * Math.PI * 2;
@@ -447,7 +642,7 @@ export class Effects {
           x: r.x + Math.cos(a) * d, y: groundY + 0.5 + Math.random() * 2, z: r.z + Math.sin(a) * d,
           vx: Math.cos(a) * out, vy: 1 + Math.random() * 5, vz: Math.sin(a) * out,
           life: 2.5 + Math.random() * 2.5, size: 2 + Math.random() * 2, endSize: 7 + Math.random() * 4,
-          alpha: 0.75, color: this._tmpColor.setRGB(shade * 1.1, shade, shade * 0.9).clone(), gravity: -0.4, drag: 1.4,
+          alpha: 0.75, color: this._color.setRGB(shade * 1.1, shade, shade * 0.9), gravity: -0.4, drag: 1.4,
         });
       }
       // Embers fly up and drift down.
@@ -458,14 +653,23 @@ export class Effects {
           x: r.x + Math.cos(a) * d, y: groundY + 1, z: r.z + Math.sin(a) * d,
           vx: Math.cos(a) * (2 + Math.random() * 6), vy: 6 + Math.random() * 14, vz: Math.sin(a) * (2 + Math.random() * 6),
           life: 1.5 + Math.random() * 2.5, size: 0.35 + Math.random() * 0.45, endSize: 0.15,
-          color: new THREE.Color().setRGB(3, 0.9 + Math.random() * 0.6, 0.25), gravity: 5, drag: 0.8,
+          color: this._color.setRGB(3, 0.9 + Math.random() * 0.6, 0.25), gravity: 5, drag: 0.8,
+        });
+      }
+      // A burnt crater: white-hot at first, cooling to black, then fading.
+      if (r.targetId) {
+        const scorch = this._makeScorch(r.radius);
+        scorch.position.set(r.x, groundY + 0.06, r.z);
+        this._addTransient(scorch, fx.scorchSeconds, (t) => {
+          scorch.material.color.copy(HOT_CRATER).lerp(COLD_CRATER, Math.min(1, Math.pow(t * 4, 0.6)));
+          scorch.material.opacity = Math.min(1, t * 40) * (t < 0.75 ? 1 : (1 - t) / 0.25);
         });
       }
       // 4. After the silence, ash falls over the city.
       this.ashfalls.push({ x: r.x, z: r.z, delay: fx.silenceSeconds, time: fx.ashfallSeconds });
     }
 
-    this.audio.impact(r.blocked);
+    this.audio.impact(place, { blocked: r.blocked, shieldBroken: r.shieldBroken, ruined: r.ruined.length });
     this.audio.silence(fx.silenceSeconds);
   }
 
@@ -475,6 +679,7 @@ export class Effects {
     const fx = CONFIG.effects;
     const hover = CONFIG.hand.hoverHeight;
     let chargeShake = 0;
+    this.state = state;
 
     for (const player of state.players) {
       const v = this.perPlayer.get(player.id);
@@ -499,13 +704,16 @@ export class Effects {
         chargeShake = Math.max(chargeShake, fx.chargeShake * p);
         // Wind swirls inward toward the orb.
         const spawnCount = Math.ceil((2 + p * 6) * (dt * 60));
+        const o = v.orb.position;
         for (let i = 0; i < spawnCount; i++) {
-          const dir = new THREE.Vector3().randomDirection();
+          const dir = this._dir.randomDirection();
           const dist = 6 + Math.random() * 5;
-          const tangent = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(4);
+          // Sideways push (perpendicular to the inward pull) makes it swirl.
+          const tx = -dir.z * 4;
+          const tz = dir.x * 4;
           this.glow.spawn({
-            x: v.orb.position.x + dir.x * dist, y: v.orb.position.y + dir.y * dist * 0.6, z: v.orb.position.z + dir.z * dist,
-            vx: -dir.x * dist * 1.6 + tangent.x, vy: -dir.y * dist, vz: -dir.z * dist * 1.6 + tangent.z,
+            x: o.x + dir.x * dist, y: o.y + dir.y * dist * 0.6, z: o.z + dir.z * dist,
+            vx: -dir.x * dist * 1.6 + tx, vy: -dir.y * dist, vz: -dir.z * dist * 1.6 + tz,
             life: 0.55, size: 0.3 + Math.random() * 0.3, endSize: 0.1, color: CRIMSON, alpha: 0.6 + p * 0.4,
           });
         }
@@ -523,6 +731,9 @@ export class Effects {
       du.uTime.value = time;
       v.dome.visible = du.uOpacity.value > 0.01 || du.uCrack.value > 0.02;
       if (!powers.shield && du.uCrack.value > 0.02) du.uOpacity.value = Math.max(du.uOpacity.value, du.uCrack.value * 0.6);
+      // Rising out of the ground (eased: fast at first, settling gently).
+      v.domeRise = Math.min(1, v.domeRise + dt / fx.shieldRiseSeconds);
+      v.dome.scale.set(1, Math.max(0.02, 1 - Math.pow(1 - v.domeRise, 3)), 1);
 
       // ----- Nurture light -----
       const nurture = powers.nurture;
@@ -562,6 +773,20 @@ export class Effects {
       v.cloud.material.opacity = v.cloudLevel * 0.8;
       v.warnRing.material.opacity = v.cloudLevel * (0.35 + 0.25 * Math.sin(time * 8));
     }
+    // ...and if it's YOUR city, a warning throb grows as the strike charges.
+    this.audio.setWarning(threatened.get(this.localId) || 0);
+
+    // ----- Things scheduled for a moment later -----
+    if (this.pending.length) {
+      const due = [];
+      this.pending = this.pending.filter((p) => {
+        p.wait -= dt;
+        if (p.wait > 0) return true;
+        due.push(p.fn);
+        return false;
+      });
+      due.forEach((fn) => fn());
+    }
 
     // ----- Short-lived meshes -----
     this.transients = this.transients.filter((tr) => {
@@ -581,14 +806,13 @@ export class Effects {
     this.ashfalls = this.ashfalls.filter((a) => {
       if (a.delay > 0) { a.delay -= dt; return true; }
       a.time -= dt;
-      const count = Math.random() < dt * 40 ? 1 : 0;
-      for (let i = 0; i < count; i++) {
+      if (Math.random() < dt * 40) {
         const ang = Math.random() * Math.PI * 2;
         const d = Math.random() * CONFIG.world.cityRadius;
         this.dust.spawn({
           x: a.x + Math.cos(ang) * d, y: 26 + Math.random() * 8, z: a.z + Math.sin(ang) * d,
           vx: (Math.random() - 0.5) * 0.6, vy: -1.6 - Math.random(), vz: (Math.random() - 0.5) * 0.6,
-          life: 12, size: 0.5, endSize: 0.4, alpha: 0.9, color: new THREE.Color(0x8d8580),
+          life: 12, size: 0.5, endSize: 0.4, alpha: 0.9, color: ASH,
         });
       }
       return a.time > 0;
@@ -608,7 +832,7 @@ export class Effects {
     this.titan.bloom.strength = CONFIG.atmosphere.bloomStrength + this.bloomBoost;
 
     // Particle size depends on the screen size and camera lens.
-    const h = this.titan.renderer.getDrawingBufferSize(new THREE.Vector2()).y;
+    const h = this.titan.renderer.getDrawingBufferSize(this._size).y;
     const scale = h / (2 * Math.tan(THREE.MathUtils.degToRad(this.titan.camera.fov) / 2));
     this.glow.update(dt, scale);
     this.dust.update(dt, scale);

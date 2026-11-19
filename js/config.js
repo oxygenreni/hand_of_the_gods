@@ -98,11 +98,22 @@ export const CONFIG = {
     chargeShake: 0.5,           // camera shake while charging (at full charge)
     silenceSeconds: 1.4,        // near-quiet after an impact
     ashfallSeconds: 6,          // ash falling over a struck city
+    columnDropSeconds: 0.12,    // how long the strike column takes to fall from the sky
+    scorchSeconds: 18,          // how long a burnt crater glows, cools and fades
+    shieldRiseSeconds: 0.45,    // how long the shield dome takes to rise
   },
 
   // ---------- Audio ----------
   audio: {
     masterVolume: 0.7,
+    reverbAmount: 0.35,         // how much echo (0 = none, 1 = very cavernous)
+    reverbSeconds: 3.5,         // how long the echo rings
+    farVolume: 0.55,            // sounds from far away (rival cities) play this loud...
+    farMuffle: 1400,            // ...and lose their high frequencies above this (Hz)
+    stereoWidth: 0.8,           // how far left/right sounds can pan (0 = mono, 1 = full)
+    ambienceVolume: 0.09,       // the wind
+    droneVolume: 0.05,          // the deep hum rising from the abyss
+    warningVolume: 0.22,        // the throb when a strike is aimed at YOUR city
   },
 
   // ---------- World layout ----------
@@ -130,6 +141,9 @@ export const CONFIG = {
     colorTint: 0.18,            // 0 = grey stone, 1 = fully owner-colored
     windowLitChance: 0.38,      // fraction of windows that glow
     windowColor: '#ffb060',
+    collapseSpeed: 1.8,         // how fast a struck building sinks (share of its height per second)
+    collapseStagger: 0.35,      // buildings start falling up to this many seconds apart
+    collapseTilt: 0.3,          // how far buildings lean while they fall (radians)
   },
 
   // ---------- Inhabitants ----------
@@ -158,6 +172,7 @@ export const CONFIG = {
     breathingSpeed: 1.1,
     bankAmount: 0.012,          // hand tilts when moving sideways
     crackGlow: 1.8,             // brightness of the glowing cracks
+    chargeGlow: 1.5,            // extra crack brightness at full charge (cracks also turn crimson)
     shadowOpacity: 0.55,        // the soft dark blob under the hand
   },
 

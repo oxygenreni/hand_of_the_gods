@@ -84,6 +84,16 @@ const RUBBLE = new THREE.DodecahedronGeometry(0.5, 0).translate(0, 0.15, 0);
 
 const STONE_COLORS = [0x6d6660, 0x5d5753, 0x7a716a, 0x4f4a47];
 
+// Reusable math objects for placing buildings (avoids creating garbage every frame).
+const _m = new THREE.Matrix4();
+const _pos = new THREE.Vector3();
+const _quat = new THREE.Quaternion();
+const _euler = new THREE.Euler();
+const _scale = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _col = new THREE.Color();
+const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+
 // How a building looks in each state.
 function visualFor(b) {
   switch (b.state) {
@@ -123,14 +133,19 @@ export class City {
       cap: b.type === 'tower' ? ci++ : -1,
       spire: b.type === 'spire' ? si++ : -1,
       rubble: i,
-      lastKey: '',
+      lastState: null,   // what was drawn last time (to skip unchanged buildings)
+      lastProgress: -1,
+      shown: 1,          // the height actually drawn (lags behind while collapsing)
+      fallFrom: 1,       // the height a collapse started from
+      wait: -1,          // seconds before a collapse starts (-1 = not collapsing)
+      animating: false,
       // Base stone color, subtly tinted with the owner's color.
       color: new THREE.Color(STONE_COLORS[Math.floor(b.variant * STONE_COLORS.length)])
         .lerp(new THREE.Color(player.color), CONFIG.city.colorTint * (0.6 + b.variant * 0.8)),
     }));
 
     this._buildShrine();
-    this._syncBuildings(true);
+    this._syncBuildings(0, true);
   }
 
   _makeMesh(geometry, material, count, withWindows) {
@@ -194,52 +209,74 @@ export class City {
     this.group.add(shrine);
   }
 
-  // Updates instance transforms for buildings whose state changed.
-  _syncBuildings(force = false) {
-    const m = new THREE.Matrix4();
-    const pos = new THREE.Vector3();
-    const quat = new THREE.Quaternion();
-    const euler = new THREE.Euler();
-    const scale = new THREE.Vector3();
-    const col = new THREE.Color();
-    const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  // Updates instance transforms for buildings whose state changed, and
+  // animates collapses. `force` redraws everything (first build).
+  _syncBuildings(dt, force = false) {
+    const cfg = CONFIG.city;
+    const m = _m, pos = _pos, quat = _quat, euler = _euler, scale = _scale, col = _col;
     let changed = false;
 
     this.state.buildings.forEach((b, i) => {
       const slot = this.slots[i];
-      const key = `${b.state}:${b.progress.toFixed(3)}`;
-      if (!force && key === slot.lastKey) return;
-      slot.lastKey = key;
+      const v = visualFor(b);
+
+      // Collapses are animated: the building waits a moment (so a struck
+      // district falls in a ripple, not all at once), then sinks and leans
+      // into its rubble. Growing back is already gradual (rebuild progress).
+      const broken = b.state === 'ruined' || b.state === 'damaged';
+      if (force || !broken || v.height >= slot.shown) {
+        slot.shown = v.height;
+        slot.wait = -1;
+      } else {
+        if (slot.wait < 0) {
+          slot.wait = b.variant * cfg.collapseStagger;
+          slot.fallFrom = slot.shown;
+        }
+        if (slot.wait > 0) slot.wait = Math.max(0, slot.wait - dt);
+        else slot.shown = Math.max(v.height, slot.shown - cfg.collapseSpeed * dt);
+        if (slot.shown <= v.height) slot.wait = -1; // landed
+      }
+      const animating = slot.shown !== v.height;
+
+      // Skip buildings that look exactly as they did last frame.
+      const unchanged = b.state === slot.lastState && b.progress === slot.lastProgress;
+      if (!force && unchanged && !animating && !slot.animating) return;
+      slot.lastState = b.state;
+      slot.lastProgress = b.progress;
+      slot.animating = animating;
       changed = true;
 
-      const v = visualFor(b);
+      // How far through its fall the building is (0..1); the lean peaks midway.
+      const fallSpan = slot.fallFrom - v.height;
+      const fall = animating && fallSpan > 0 ? 1 - (slot.shown - v.height) / fallSpan : 0;
+      const tilt = v.tilt + Math.sin(fall * Math.PI) * cfg.collapseTilt;
       const tiltDir = b.variant * Math.PI * 2;
-      euler.set(Math.cos(tiltDir) * v.tilt, b.rot, Math.sin(tiltDir) * v.tilt);
+      euler.set(Math.cos(tiltDir) * tilt, b.rot, Math.sin(tiltDir) * tilt);
       quat.setFromEuler(euler);
       col.copy(slot.color).multiplyScalar(v.dark);
-      const visible = v.height > 0;
-      const h = b.h * v.height;
+      const visible = slot.shown > 0.001;
+      const h = b.h * slot.shown;
 
       if (slot.body >= 0) {
         const bodyH = b.type === 'tower' ? h * 0.8 : h;
         pos.set(b.lx, this.baseY, b.lz);
         scale.set(b.w, Math.max(bodyH, 0.001), b.d);
-        this.bodyMesh.setMatrixAt(slot.body, visible ? m.compose(pos, quat, scale) : hidden);
+        this.bodyMesh.setMatrixAt(slot.body, visible ? m.compose(pos, quat, scale) : HIDDEN);
         this.bodyMesh.setColorAt(slot.body, col);
         this.bodyMesh.geometry.attributes.aLit.setX(slot.body, v.lit);
         if (slot.cap >= 0) {
           // The cap sits on top of the tower body (offset along the tilted axis).
-          const up = new THREE.Vector3(0, bodyH, 0).applyQuaternion(quat);
+          const up = _up.set(0, bodyH, 0).applyQuaternion(quat);
           pos.set(b.lx + up.x, this.baseY + up.y, b.lz + up.z);
           scale.set(b.w * 0.95, Math.max(h * 0.35, 0.001), b.d * 0.95);
-          this.capMesh.setMatrixAt(slot.cap, visible ? m.compose(pos, quat, scale) : hidden);
+          this.capMesh.setMatrixAt(slot.cap, visible ? m.compose(pos, quat, scale) : HIDDEN);
           this.capMesh.setColorAt(slot.cap, col);
         }
       }
       if (slot.spire >= 0) {
         pos.set(b.lx, this.baseY, b.lz);
         scale.set(b.w, Math.max(h, 0.001), b.w);
-        this.spireMesh.setMatrixAt(slot.spire, visible ? m.compose(pos, quat, scale) : hidden);
+        this.spireMesh.setMatrixAt(slot.spire, visible ? m.compose(pos, quat, scale) : HIDDEN);
         this.spireMesh.setColorAt(slot.spire, col);
         this.spireMesh.geometry.attributes.aLit.setX(slot.spire, v.lit);
       }
@@ -251,7 +288,7 @@ export class City {
         scale.set(b.w * 1.3 * v.rubble, 0.9 * v.rubble, b.d * 1.3 * v.rubble);
         this.rubbleMesh.setMatrixAt(slot.rubble, m.compose(pos, quat, scale));
       } else {
-        this.rubbleMesh.setMatrixAt(slot.rubble, hidden);
+        this.rubbleMesh.setMatrixAt(slot.rubble, HIDDEN);
       }
       this.rubbleMesh.setColorAt(slot.rubble, col.set(0x2b2624));
     });
@@ -267,7 +304,7 @@ export class City {
 
   update(dt, time) {
     windowUniforms.uTime.value = time;
-    this._syncBuildings();
+    this._syncBuildings(dt);
     // The shrine's crystal hovers and turns.
     this.crystal.rotation.y = time * 0.6;
     this.crystal.position.y = 10.2 + Math.sin(time * 1.2) * 0.3;

@@ -58,7 +58,7 @@ function init() {
   titan.setCameraFacing(world.getCityAngle(localPlayer.id));
 
   const audio = new SoundEngine();
-  const effects = new Effects(titan, world, audio);
+  const effects = new Effects(titan, world, audio, localPlayer.id);
   effects.reset(gameState);
   const hands = new TitanHandRenderer(titan.scene, world);
   const powers = new Powers(localPlayer.id);
@@ -169,7 +169,7 @@ function init() {
 
     // 7. Draw.
     world.update(dt, time, handList);
-    hands.update(handList, gameState.players, dt, time);
+    hands.update(handList, gameState.players, dt, time, gameState);
     effects.update(dt, time, gameState, handList);
     ui.updateBeliefBars(gameState.players, CONFIG.belief.barScale);
     ui.updateTimer(gameState.round, gameState.phase);

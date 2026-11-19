@@ -9,9 +9,11 @@ what has already been built, the decisions made along the way, and what comes ne
 | 1 | World + two cities + mouse-mode hand (poses, shadow) | ✅ done |
 | 2 | Belief + nurture + shield + strike (mouse mode) | ✅ done |
 | 3 | AI god + rounds | ✅ done |
-| 4 | Webcam mode + M key switch | ✅ built (awaiting user's real-camera test) |
-| 5 | Effects and audio polish | ⏭ **next** |
-| 6 | README | todo |
+| 4 | Webcam mode + M key switch | ✅ works on a real camera; controls feel "a bit jank" → tuning pass later |
+| 5 | Effects and audio polish | ✅ built (awaiting user's in-browser check) |
+| 6 | README | ✅ written (`README.md`; rule numbers copied from `config.js`, so update both if tuning changes) |
+
+**Phase 1 is complete.** Open items: webcam control tuning (see below), user's in-browser check of Stage 5.
 
 ⛔ Phase 2 (multiplayer) only starts when the user says **"Start Phase 2."**
 
@@ -100,3 +102,25 @@ Keep `localPlayer.inputMode` in sync when switching modes (main.js already does 
   Hidden with opacity (`.preview-off`), not display:none, so the video keeps decoding. On by
   default (`previewOnStart`); **C** toggles.
 - Node simulation of the webcam state machine (three.js stubbed via a module-resolve hook) passed.
+- **Open:** the user reports the webcam controls feel janky. Not yet diagnosed. Ask which symptom
+  (shaky / laggy aim, reach, fist misdetection, fussy shield/nurture). Likely `CONFIG.webcam` tuning.
+
+## Effects & audio polish (Stage 5, as built)
+- **Audio (`audio.js`):** sounds → `bus` → master → duck → limiter (DynamicsCompressor); `bus` also
+  feeds a procedural convolution reverb. `_placed(place)` gives each sound pan + distance
+  (`place = {pan, near}`; effects.js `_place(x,z)` computes it from screen position and distance
+  to YOUR city), so rival-city impacts are quieter/muffled. Charge sounds are **per player**
+  (`charges` Map). New sounds: `release` crack, rubble tail and `_shatter` in `impact`,
+  `shieldUp`, `setWarning(level)` (tritone throb, called every frame from effects while a charge
+  targets your city), abyss drone in the ambience. Always anchor ramps with `setValueAtTime`.
+- **Effects:** the column falls from the sky in `columnDropSeconds`, then `_impact` runs via `_later()`.
+  Burnt crater decal (hot → cold → fade, `scorchSeconds`); the dome rises (`shieldRiseSeconds`) with a
+  ring; a broken shield shatters into shards. `_prewarm()` compiles all effect shaders in `reset()`
+  (it sets the composer's render target first so the right shader variants compile). Particle spawns
+  reuse temp Color/Vector3 objects (the pool copies the values).
+- **rules.js:** a strike that breaks a shield now also returns `shieldOff` (the hum used to stick).
+- **city.js:** collapses animate per slot (`shown`, stagger by `variant`, lean peaks mid-fall), only
+  toward `damaged`/`ruined`; growing snaps to rebuild progress. Tunables in `CONFIG.city.collapse*`.
+- **titanHand.js:** `update(..., state)` reads `chargeProgress`; cracks lerp to crimson and flare.
+- Node sim with real three.js (downloaded to the scratchpad, `three` resolved by a loader hook) and a
+  validating fake Web Audio: 22 checks passed.

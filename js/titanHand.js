@@ -9,6 +9,10 @@
 
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
+import { chargeProgress } from './rules.js';
+
+// The cracks' color while a strike is fully charged.
+const CHARGE_RED = new THREE.Color(1, 0.12, 0.06);
 
 // Which landmarks are connected by a bone, and how thick each bone is.
 const BONES = [
@@ -176,7 +180,8 @@ class HandVisual {
   }
 
   // Positions every joint and bone from the 21 landmarks.
-  setFromHandData(hand, facingAngle, groundY, dt, time) {
+  // `charge` (0..1) is how far along this god's strike charge is.
+  setFromHandData(hand, facingAngle, groundY, dt, time, charge = 0) {
     const cfg = CONFIG.hand;
     const lm = hand.landmarks;
 
@@ -253,9 +258,13 @@ class HandVisual {
     // Fingers point from the owner's city toward the abyss.
     this.group.rotation.set(-cfg.tiltDown, Math.PI / 2 - facingAngle, this.bank);
 
-    // Glowing cracks pulse slowly (brighter when making a fist).
+    // Glowing cracks pulse slowly. They burn brighter in a fist, and as a
+    // strike charges they turn crimson and flare; at full charge they flicker.
     const fistBoost = hand.gesture === 'fist' ? 1.6 : 1;
-    this.material.emissiveIntensity = cfg.crackGlow * fistBoost * (0.85 + 0.2 * Math.sin(time * 1.7));
+    const chargeBoost = 1 + charge * cfg.chargeGlow;
+    const pulse = charge >= 1 ? 0.85 + 0.3 * Math.sin(time * 22) : 0.85 + 0.2 * Math.sin(time * 1.7);
+    this.material.emissive.copy(this.color).lerp(CHARGE_RED, charge);
+    this.material.emissiveIntensity = cfg.crackGlow * fistBoost * chargeBoost * pulse;
 
     // Ground shadow + marker (hidden over the abyss).
     const overGround = Number.isFinite(groundY);
@@ -290,7 +299,8 @@ export class TitanHandRenderer {
   }
 
   // `hands` is a list of hand-data objects; `players` is the player list.
-  update(hands, players, dt, time) {
+  // `state` (optional) is only read, to make charging hands glow.
+  update(hands, players, dt, time, state = null) {
     const present = new Set();
     for (const hand of hands) {
       present.add(hand.playerId);
@@ -302,7 +312,8 @@ export class TitanHandRenderer {
       }
       const facing = this.world.getCityAngle(hand.playerId);
       const groundY = this.world.getGroundHeight(hand.worldX, hand.worldZ);
-      visual.setFromHandData(hand, facing, groundY, dt, time);
+      const charge = state ? chargeProgress(state, hand.playerId) : 0;
+      visual.setFromHandData(hand, facing, groundY, dt, time, charge);
     }
     // Remove hands that are no longer present.
     for (const [id, visual] of this.visuals) {
