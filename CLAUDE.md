@@ -13,7 +13,13 @@ what has already been built, the decisions made along the way, and what comes ne
 | 5 | Effects and audio polish | ✅ built (awaiting user's in-browser check) |
 | 6 | README | ✅ written (`README.md`; rule numbers copied from `config.js`, so update both if tuning changes) |
 
-**Phase 1 is complete.** Open items: webcam control tuning (see below), user's in-browser check of Stage 5.
+**Phase 1 is complete.** Now building **Phase 1.5** (spec §13b): A visible ground ✅ built (awaiting check),
+B city growth, C throwing rock/fireball, D Comet Storm, E AI + docs. Open items: webcam tuning, gesture
+sample recorder (user will record their own gestures so thresholds come from real data).
+
+- **landscape.js** (Stage A): ground mesh + canvas-painted road map (multiplied) and fissure emissive map,
+  instanced obelisks/ruins, seeded by `CONFIG.landscape.seed`. Kept across rounds; rebuilt only when the
+  city layout changes (`World._buildLand`). Low warm `riftLight` in scene.js moves with the camera facing.
 
 ⛔ Phase 2 (multiplayer) only starts when the user says **"Start Phase 2."**
 

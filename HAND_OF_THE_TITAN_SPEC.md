@@ -243,6 +243,21 @@ Complete each stage, explain it, and tell me how to test it before moving on.
 
 ---
 
+## 13b. Phase 1.5: more miracles (added after playtesting)
+
+Approved by me after playtesting showed the loop felt thin. Build in this order, same routine (explain, test steps, commit):
+
+- **A. Visible ground.** Keep the ash plains + abyss, but make the land readable: lighter fog, glowing fissures from the pit, pilgrim roads between cities, broken obelisks and ruins.
+- **B. Automatic city growth.** Healthy cities slowly add buildings at their edge (up to a cap). Bigger city = more belief but a bigger target.
+- **C. Throwing.** Grab → flick → throw. Short grab = **rock** (cheap, arcs, crushes a few buildings). Hold the grab ~1 s = it ignites into a **fireball** (costs more, faster, fire spreads to neighbours for a few seconds). Shields block both.
+- **D. Comet Storm** (ultimate): very expensive, long cooldown (~45 s), short wind-up, then ~12 comets rain over a wide circle on a rival city. Shields soak comets, but each drains the defender's belief.
+- **E.** The AI god uses all new miracles; help overlay, config and README updated.
+
+Temporary controls (better gestures later, tuned from recorded samples of my hand):
+mouse **R** = grab/throw (hold to ignite), **T** = Comet Storm; webcam **pinch** = grab/throw, **point** (index up) held = Comet Storm.
+
+---
+
 ## 14. Phase 2: online multiplayer (1–4 players)
 
 > Only begin when I explicitly say: **"Start Phase 2."**

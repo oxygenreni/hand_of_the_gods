@@ -124,9 +124,30 @@ export const CONFIG = {
     cityRingRadius: { 2: 42, 3: 48, 4: 54 },
     cityRadius: 17,             // how far buildings spread from the shrine
     plazaHeight: 0.4,           // height of the stone platform cities sit on
-    groundOuterRadius: 230,     // how far the ash plains stretch
+    groundOuterRadius: 300,     // how far the ash plains stretch
     groundRoughness: 3,         // height of the bumps in the ash plains
     mountainHeight: 45,         // height of the distant ridges
+  },
+
+  // ---------- The land between the cities ----------
+  landscape: {
+    seed: 7,                    // change for a different arrangement of cracks and ruins
+    textureSize: 2048,          // detail of the painted cracks and roads (lower = faster loading)
+    groundLow: '#3a302a',       // color of the low ground...
+    groundHigh: '#8a7464',      // ...and of the high ground
+    // Glowing fissures cracking outward from the abyss
+    fissureCount: 16,
+    fissureLength: 70,          // how far the longest cracks reach
+    fissureWidth: 0.9,
+    fissureGlow: 1.6,           // brightness of the molten light
+    fissurePulse: 0.2,          // how much the glow slowly breathes (0 = steady)
+    // Pilgrim roads between the cities
+    roadWidth: 2.2,
+    // Broken obelisks along the roads, ruined walls on the plains
+    obeliskSpacing: 6,          // one obelisk every N road points
+    toppledChance: 0.4,         // fraction of obelisks that have fallen
+    ruinCount: 70,              // walls and fallen blocks scattered around
+    ruinColor: '#4a423d',
   },
 
   // ---------- Cities ----------
@@ -230,7 +251,8 @@ export const CONFIG = {
 
   // ---------- Atmosphere & rendering ----------
   atmosphere: {
-    fogDensity: 0.0062,
+    fogDensity: 0.0042,         // higher = thicker fog (the land fades out sooner)
+    riftLight: 1.1,             // warm side light from the burning sky (lights ridges and ruins)
     ashCount: 1500,             // falling ash particles (performance cap)
     bloomStrength: 0.75,
     bloomRadius: 0.55,

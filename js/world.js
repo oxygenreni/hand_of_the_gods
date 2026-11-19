@@ -8,35 +8,16 @@ import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { City } from './city.js';
 import { Inhabitants } from './inhabitants.js';
+import { Landscape } from './landscape.js';
 
-// ---------- Small smooth-noise helper for the terrain ----------
-function hash2(x, y) {
-  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-}
-function valueNoise(x, y) {
-  const ix = Math.floor(x), iy = Math.floor(y);
-  const fx = x - ix, fy = y - iy;
-  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
-  const a = hash2(ix, iy), b = hash2(ix + 1, iy);
-  const c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
-  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
-}
-function fbm(x, y) {
-  let v = 0, amp = 0.5;
-  for (let i = 0; i < 4; i++) { v += amp * valueNoise(x, y); x *= 2.03; y *= 2.03; amp *= 0.5; }
-  return v;
-}
-function smoothstep(a, b, x) {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
 
 export class World {
   constructor(scene, gameState) {
     this.scene = scene;
-    this.group = new THREE.Group();
+    this.group = new THREE.Group();   // cities, plazas, people (rebuilt every round)
     scene.add(this.group);
+    this.landscape = null;            // the land (only rebuilt if the layout changes)
+    this.landscapeKey = '';
     this.build(gameState);
   }
 
@@ -46,7 +27,7 @@ export class World {
     this.gameState = gameState;
     this.cityCenters = Object.values(gameState.cities).map((c) => ({ x: c.centerX, z: c.centerZ }));
 
-    this._buildGround();
+    this._buildLand();
 
     this.cities = new Map();
     this.inhabitants = new Map();
@@ -75,49 +56,23 @@ export class World {
   }
 
   _terrainHeight(x, z) {
-    const w = CONFIG.world;
-    const r = Math.hypot(x, z);
-    let h = (fbm(x * 0.045, z * 0.045) - 0.5) * w.groundRoughness * 2;
-    // Flatten the land under and around each city.
-    let flat = 1;
-    for (const c of this.cityCenters) {
-      const d = Math.hypot(x - c.x, z - c.z);
-      flat = Math.min(flat, smoothstep(w.cityRadius + 1, w.cityRadius + 9, d));
-    }
-    h *= flat;
-    // The rim slopes down into the abyss.
-    const rim = smoothstep(w.abyssRadius, w.abyssRadius + 6, r);
-    h = h * rim - (1 - rim) * 3;
-    // Jagged ridges far away, fading into the fog.
-    h += smoothstep(105, 200, r) * (0.4 + fbm(x * 0.02 + 9, z * 0.02 - 4)) * w.mountainHeight;
-    return h;
+    return this.landscape.height(x, z);
   }
 
-  _buildGround() {
+  _buildLand() {
     const w = CONFIG.world;
-    const geometry = new THREE.RingGeometry(w.abyssRadius, w.groundOuterRadius, 180, 90);
-    geometry.rotateX(-Math.PI / 2);
-    const pos = geometry.attributes.position;
-    const colors = new Float32Array(pos.count * 3);
-    const low = new THREE.Color(0x1c1714);
-    const high = new THREE.Color(0x4a403a);
-    const tmp = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = pos.getZ(i);
-      const h = this._terrainHeight(x, z);
-      pos.setY(i, h);
-      const shade = Math.min(1, Math.max(0, 0.35 + h * 0.05 + (fbm(x * 0.2, z * 0.2) - 0.5) * 0.6));
-      tmp.copy(low).lerp(high, shade);
-      colors.set([tmp.r, tmp.g, tmp.b], i * 3);
+    // The land depends only on where the cities are, so it is kept
+    // between rounds and rebuilt only when the layout changes.
+    const key = this.cityCenters.map((c) => `${c.x.toFixed(2)},${c.z.toFixed(2)}`).join('|');
+    if (key !== this.landscapeKey) {
+      if (this.landscape) {
+        this.scene.remove(this.landscape.group);
+        this.landscape.dispose();
+      }
+      this.landscape = new Landscape(this.cityCenters);
+      this.scene.add(this.landscape.group);
+      this.landscapeKey = key;
     }
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geometry.computeVertexNormals();
-    const ground = new THREE.Mesh(
-      geometry,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 })
-    );
-    ground.receiveShadow = true;
-    this.group.add(ground);
 
     // A raised stone platform beneath each city.
     for (const player of this.gameState.players) {
@@ -161,6 +116,7 @@ export class World {
 
   // Called every frame. `hands` is the list of hand-data objects.
   update(dt, time, hands) {
+    this.landscape.update(time);
     for (const city of this.cities.values()) city.update(dt, time);
     for (const people of this.inhabitants.values()) people.update(dt, time, hands);
   }

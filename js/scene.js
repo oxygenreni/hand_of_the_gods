@@ -66,6 +66,11 @@ export class TitanScene {
     this.cameraTarget.set(dirX * cam.lookOffset, 0, dirZ * cam.lookOffset);
     this.camera.position.copy(this.cameraBase);
     this.camera.lookAt(this.cameraTarget);
+    // The warm rift light comes in low from the side, so ridges, ruins
+    // and buildings get a fiery edge facing it.
+    if (this.riftLight) {
+      this.riftLight.position.set(-dirZ * 100 - dirX * 40, 30, dirX * 100 - dirZ * 40);
+    }
     // The bright rupture in the sky sits behind the rival city.
     if (this.skyUniforms) {
       this.skyUniforms.uGlowDir.value.set(-dirX, 0.12, -dirZ).normalize();
@@ -74,8 +79,8 @@ export class TitanScene {
 
   // ---------- Lights ----------
   _buildLights() {
-    // Dim ambient light: rusty sky above, black ground below.
-    const hemi = new THREE.HemisphereLight(0x8a5a48, 0x050304, 0.55);
+    // Dim ambient light: rusty sky above, dark ground below.
+    const hemi = new THREE.HemisphereLight(0x8a5a48, 0x120a08, 0.65);
     this.scene.add(hemi);
 
     // The one strong "god light", almost straight overhead so the hand's
@@ -92,6 +97,13 @@ export class TitanScene {
     sun.shadow.normalBias = 0.04;
     this.scene.add(sun, sun.target);
     this.sun = sun;
+
+    // A low, warm light from the burning sky (no shadows, so it's cheap).
+    const rift = new THREE.DirectionalLight(0xff8a4a, CONFIG.atmosphere.riftLight);
+    rift.target.position.set(0, 0, 0);
+    this.scene.add(rift, rift.target);
+    this.riftLight = rift;
+    this.setCameraFacing(this.facingAngle);
 
     // Fiery light rising from the abyss.
     const abyssLight = new THREE.PointLight(0xff6a2a, 1600, 0, 2);
