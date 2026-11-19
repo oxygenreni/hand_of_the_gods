@@ -81,11 +81,16 @@ export class InputManager {
     this.webcam.togglePreview();
   }
 
-  // What the player is trying to do (charge / shield / nurture / palm).
+  // Tells the mouse hand whether it holds a rock (it then shows a fist).
+  setHoldingRock(holding) {
+    this.mouse.holdingRock = holding;
+  }
+
+  // What the player is trying to do (strike / grab / shield / palm / rest, see powers.js).
   getIntent() {
     if (this.mode === 'mouse') return this.mouse.getIntent();
     if (this.mode === 'webcam') return this.webcam.getIntent();
-    return { charge: false, shield: false, nurture: false, palm: false };
+    return { strike: false, grab: false, shield: false, palm: false, rest: false };
   }
 
   // Returns this frame's hand data, or null before the game has started.

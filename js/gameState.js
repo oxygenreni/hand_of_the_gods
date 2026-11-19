@@ -153,6 +153,35 @@ export function generateCityBuildings(random, playerId, centerX, centerZ) {
   return buildings;
 }
 
+// ---------- Rocks ----------
+
+// A random spot in the fields just outside a city, on the side away
+// from the abyss (so each god has a few rocks within easy reach).
+export function rockSpot(city, random = Math.random) {
+  const R = CONFIG.world.cityRadius;
+  const angle = city.angle + (random() - 0.5) * 4.2; // ±120° around "outward"
+  const distance = R + 5 + random() * 5;
+  return { x: city.centerX + Math.cos(angle) * distance, z: city.centerZ + Math.sin(angle) * distance };
+}
+
+// Rock format:
+// { id, homeId, state: "ground"|"held"|"flying"|"gone", x, y, z, vx, vy, vz,
+//   heldBy, thrownBy, respawnAt }
+function createRocks(random, cities) {
+  const rocks = [];
+  for (const city of Object.values(cities)) {
+    for (let i = 0; i < CONFIG.rocks.perCity; i++) {
+      const spot = rockSpot(city, random);
+      rocks.push({
+        id: `${city.playerId}-rock${i}`, homeId: city.playerId, state: 'ground',
+        x: spot.x, y: 0, z: spot.z, vx: 0, vy: 0, vz: 0,
+        heldBy: null, thrownBy: null, respawnAt: 0,
+      });
+    }
+  }
+  return rocks;
+}
+
 // ---------- The full game state ----------
 
 export function createGameState({ players, seed = randomSeed() }) {
@@ -177,9 +206,13 @@ export function createGameState({ players, seed = randomSeed() }) {
 
     // What each god is doing right now.
     powers[player.id] = {
+      holding: null,      // id of the rock in this god's hand
       charge: null,   // { targetId, targetX, targetZ, startTime, cost } while charging
-      shield: false,  // shield dome up?
-      nurture: null,  // { x, z } while nurturing
+      shield: false,      // shield dome up?
+      shieldRaisedAt: 0,  // when it went up (for the perfect block)
+      shieldUntil: 0,     // when it drops by itself
+      shieldReadyAt: 0,   // when it can be raised again (cooldown)
+      nurture: null,      // { x, z, dry } while nurturing
     };
   }
   return {
@@ -188,6 +221,7 @@ export function createGameState({ players, seed = randomSeed() }) {
     layout,
     cities,
     powers,
+    rocks: createRocks(random, cities),
     phase: 'playing',
     time: 0, // seconds since the round began (advanced by rules.tick)
   };

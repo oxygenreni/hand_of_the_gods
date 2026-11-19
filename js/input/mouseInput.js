@@ -5,11 +5,11 @@
 //   { playerId, landmarks: [[x,y,z] x21], gesture, worldX, worldZ }
 //
 // Controls:
-//   Move mouse          → move the hand
-//   Hold LEFT click / E → charge (fist) · release → strike
-//   Hold RIGHT click    → nurture (cupped) · over your shrine: shield (palm down)
-//   Hold Q              → nurture
-//   Hold SPACE          → shield
+//   Move mouse              → move the hand
+//   Hold LEFT click / E     → charge (pointing) · release → strike
+//                             (on a rock: grab it (fist) · flick and release → throw)
+//   RIGHT click / SPACE     → raise a shield over your city (a short burst)
+//   Rest over damage in your own city → it rebuilds by itself (nurture)
 // powers.js turns these intents into power events.
 // =============================================================
 
@@ -28,7 +28,7 @@ export class MouseInput {
     this.pointer = null;            // last mouse position in screen space (-1..1)
     this.left = false;
     this.right = false;
-    this.keys = { space: false, q: false, e: false };
+    this.keys = { space: false, e: false };
 
     // Hand position on the battlefield (smoothed).
     const home = world.getCityCenter(playerId);
@@ -38,6 +38,7 @@ export class MouseInput {
     this.targetZ = home.z;
 
     this.poseWeights = { open: 1 };
+    this.holdingRock = false; // set by main.js each frame (to show a fist)
     this.aim = new BattlefieldPointer(camera, world);
 
     // Event handlers (kept as properties so they can be removed again).
@@ -58,7 +59,6 @@ export class MouseInput {
     };
     this._onKey = (e, down) => {
       if (e.code === 'Space') { this.keys.space = down; e.preventDefault(); }
-      if (e.code === 'KeyQ') this.keys.q = down;
       if (e.code === 'KeyE') this.keys.e = down;
     };
     this._onKeyDown = (e) => this._onKey(e, true);
@@ -93,7 +93,7 @@ export class MouseInput {
 
   releaseAll() {
     this.left = this.right = false;
-    this.keys.space = this.keys.q = this.keys.e = false;
+    this.keys.space = this.keys.e = false;
   }
 
   // Puts the hand at a spot (used when switching from the webcam, so
@@ -104,20 +104,17 @@ export class MouseInput {
     this.pointer = null;
   }
 
-  // What the player is currently trying to do (read by powers.js in Stage 2).
+  // What the player is currently trying to do (read by powers.js).
   getIntent() {
+    const press = this.left || this.keys.e;
+    const shield = this.right || this.keys.space;
     return {
-      charge: this.left || this.keys.e,
-      shield: this.keys.space,
-      nurture: this.keys.q,
-      palm: this.right, // shield over your shrine, nurture elsewhere in your city
+      strike: press,  // the same button does both: over a rock it grabs,
+      grab: press,    // anywhere else it charges (powers.js decides)
+      shield,
+      palm: false,
+      rest: !press && !shield, // a resting hand nurtures damage in your city
     };
-  }
-
-  // Is the hand over this player's own shrine?
-  _overOwnShrine() {
-    const home = this.world.getCityCenter(this.playerId);
-    return Math.hypot(this.worldX - home.x, this.worldZ - home.z) < CONFIG.powers.shrineRadius;
   }
 
   // Called every frame. Returns this frame's hand data.
@@ -140,9 +137,9 @@ export class MouseInput {
     // 3. Choose a pose from what the player is holding down.
     const intent = this.getIntent();
     let pose = 'open';
-    if (intent.charge) pose = 'fist';
-    else if (intent.shield || (intent.palm && this._overOwnShrine())) pose = 'palmDown';
-    else if (intent.nurture || intent.palm) pose = 'cupped';
+    if (intent.grab && this.holdingRock) pose = 'fist';
+    else if (intent.strike) pose = 'point';
+    else if (intent.shield) pose = 'palmDown';
     stepPoseWeights(this.poseWeights, pose, h.poseBlendSpeed, dt);
 
     // 4. Blend the preset poses, then let the fingers "breathe" slowly.

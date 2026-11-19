@@ -17,6 +17,59 @@ what has already been built, the decisions made along the way, and what comes ne
 B city growth, C throwing rock/fireball, D Comet Storm, E AI + docs. Open items: webcam tuning, gesture
 sample recorder (user will record their own gestures so thresholds come from real data).
 
+- **Gameplay fix stage** (after playtest said "unintuitive and clunky"; built, awaiting test):
+  score = **worshippers** (`city.population`) not belief (`scoreRound`); strike cost checked at
+  chargeStart but **paid at release**, fizzle loses `fizzleCost` (25%); shield = **timed burst**
+  (`shieldCost`, `shieldSeconds`, `shieldCooldown`; powers fields `shieldRaisedAt/Until/ReadyAt`;
+  `active:false` ignored); hit within `perfectBlockWindow` of raising = **perfect block**: free +
+  `reflectStrike` returns a 2nd `strike` result `{reflected:true}` on the attacker's city (effects delay
+  it by `effects.reflectDelay`). Nurture is automatic: intent `rest` (mouse: no button; webcam: not a fist)
+  over damage in own city; costs only while something rebuilds. Intent = `{charge, shield, palm, rest}`
+  (Q removed). Mouse right click / SPACE = shield anywhere; webcam shield = open still palm over shrine.
+  AI times its shield via `ai.shieldTiming` (offset from the attacker's full-charge moment), retries after
+  cooldown. UI: worshipper count on bars, `#miracles` chips (cost / cooldown), perfect-block messages, aim
+  ring (`aimRing/aimFill`) under charging hands. Node sim: 42 checks passed; 12 rounds AI vs scripted bot.
+- **Rock pickup animation** (user: jerky): rocks.js no longer lerp-chases the hand. On grab it eases
+  (smoothstep) from the ground to the palm anchor in `rocks.pickupSeconds`, tracking the moving hand,
+  then is LOCKED to the anchor (no trailing). Arrival: scale pop (`pickupPop`) + emissive flash in the
+  holder's color (`pickupFlash`); effects.js adds a colored ring + more dust at the grab spot.
+- **Point to strike** (user's idea): webcam strike = POINT (index straight, others curled; per-finger
+  straightness `fingers[]`, thresholds `pointIndexEnter/Exit`, `pointOthersEnter/Exit`), release = open
+  hand; FIST only grabs rocks. Webcam `action` latch: point → 'strike', fist → 'grab', lasts until the
+  gesture is 'open'. Intent is now `{strike, grab, shield, palm, rest}` (mouse sends strike+grab on the
+  same press; powers.js grabs if a rock is under the hand, else charges; a webcam fist over empty land
+  waits and grabs a rock it moves onto). New `point` preset pose (`fingerCurls`); mouse + AI show 'point'
+  while charging and 'fist' while holding (`input.setHoldingRock`). Note: preset `cupped` reads as open.
+- **Rocks** (built, awaiting test): `state.rocks` [{id, homeId, state ground|held|flying|gone, x,y,z, v*,
+  heldBy, thrownBy, respawnAt}], `CONFIG.rocks.perCity` spawned by `rockSpot()` (gameState.js) outside
+  each city. Events `grab {x,z}` / `throw {x,z,vx,vz}`; press over a rock (`rockUnder`) grabs instead of
+  charging (powers.js `grabbing`), release throws with `handVelocity()` = fastest `velocitySpan` stretch
+  in the last `velocityWindow`. `launchVelocity()` scales/caps (never trusts event); flight in
+  `updateRocks` (tick): rival shield dome blocks, rival city → `ruinArea` scaled by speed, own city
+  harmless, abyss / beyond reach → lost, else lands (re-grabbable). Gone rocks respawn after
+  `respawnSeconds`. Results: rockGrabbed/Thrown/Dropped/Impact/Landed/Lost/Spawned. `rocks.js` renders +
+  grab glow + landing marker (`predictRockLanding`). AI: task kind 'rock' (fetch→grabbed→windup→swing,
+  solves hand speed with `launchVelocity`). Tuned: hand speed 50–75 hits from the nearest rock (~80 units);
+  weaker falls in the abyss. Node tests: 57 rock checks passed.
+  **Aim assist** (user: webcam throwing felt rough): `aimedLaunch()` in rules.js, per `player.inputMode`
+  (`CONFIG.rocks.aimAssist.webcam` strength 0.7 / 40° / power 0.4–2.2×; mouse strength 0). Finds the rival
+  city within the angle cone, takes where the throw was heading (clamped into 75% of the city radius),
+  solves the ideal speed (`rockSpeedFor`) and lerps velocity toward it. Preview uses the same function.
+  Sloppy-throw sim: webcam 62% hits vs 20% without; preview matched 100%. AI has no inputMode → no assist.
+- **handModel.js** (sculpted hand: `assets/Hand.glb` (52 KB, only mesh `Cube_Retopo`), ~2.9k tris, smooth, no UVs; final model, older test files deleted): auto-rigged in
+  code. `REST_POINTS` = 21 joint positions measured inside the mesh (model axes: fingers −x, thumb +z,
+  back +y; mapped to hand space by hand=(−z,y,x)). 16 bones (rigid palm + 3 per finger), weights =
+  1/d^`weightSharpness`, restricted to own finger + palm. `pose(points)` keeps the MODEL's segment lengths,
+  takes directions from landmarks; frames use palm-across axis as twist ref (thumb: palm-up). Material =
+  MeshStandardMaterial + onBeforeCompile (3D noise stone, Voronoi-edge cracks → emissive only in cracks).
+  Falls back to the sphere hand if loading fails. Node test (real three + GLTFLoader) passed; the shader
+  had NOT been compiled on a GPU yet (GLSL parser check was blocked by permissions).
+- **Left hands (webcam):** MediaPipe's handedness label did NOT work (hand still upside down), so
+  `_readHandedness(pts)` uses the hand's own chirality instead: sign of cross(index→pinky knuckle,
+  wrist→middle knuckle) in the mirrored image, normalized, with `handednessThreshold` dead zone and
+  `handednessFrames` hysteresis. "left" order → landmarks mirrored into a right-hand shape; hand data gets
+  `handedness`; titanHand sets `group.scale.x = -1`. So the hand is never upside down. Mouse/AI = right.
+  (Phase 2: sync `handedness` with the hand data.)
 - **landscape.js** (Stage A): ground mesh + canvas-painted road map (multiplied) and fissure emissive map,
   instanced obelisks/ruins, seeded by `CONFIG.landscape.seed`. Kept across rounds; rebuilt only when the
   city layout changes (`World._buildLand`). Low warm `riftLight` in scene.js moves with the camera facing.

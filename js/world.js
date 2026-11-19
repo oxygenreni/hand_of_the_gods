@@ -108,7 +108,7 @@ export class World {
   // Reacts to rule results (e.g. people scatter from a strike).
   handleResults(results) {
     for (const r of results) {
-      if (r.type === 'strike' && !r.blocked && r.targetId) {
+      if ((r.type === 'strike' || r.type === 'rockImpact') && !r.blocked && r.targetId) {
         this.inhabitants.get(r.targetId)?.panic(r.x, r.z, r.radius);
       }
     }

@@ -176,7 +176,7 @@ export class Inhabitants {
       const lx = hand.worldX - this.city.centerX;
       const lz = hand.worldZ - this.city.centerZ;
       if (Math.hypot(lx, lz) > this.cityRadius + cfg.fleeRadius) continue;
-      if (hand.gesture === 'fist') result.push({ kind: 'flee', x: lx, z: lz });
+      if (hand.gesture === 'fist' || hand.gesture === 'point') result.push({ kind: 'flee', x: lx, z: lz });
       else if (mem.still > cfg.stillTimeToGather) result.push({ kind: 'gather', x: lx, z: lz });
     }
     for (const id of this.handMemory.keys()) if (!seen.has(id)) this.handMemory.delete(id);

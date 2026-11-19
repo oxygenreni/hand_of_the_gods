@@ -296,6 +296,57 @@ export class SoundEngine {
     }
   }
 
+  // ---------- Rocks ----------
+
+  // Stone grinding loose from the ground as a hand closes on it.
+  rockGrab(place = HERE) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    const out = this._placed(place, 0.8);
+    this._noiseBurst(out, t, { type: 'bandpass', from: 260, to: 120, Q: 1.2, volume: 0.5, attack: 0.04, decay: 0.6 });
+  }
+
+  // A rock leaving the hand: a whoosh that is louder for a harder throw.
+  rockThrow(place = HERE, speed = 40) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    const out = this._placed(place);
+    const strength = Math.min(1, speed / 80);
+    this._noiseBurst(out, t, { kind: 'white', type: 'bandpass', from: 500, to: 1600, Q: 1.4, volume: 0.15 + 0.3 * strength, attack: 0.05, decay: 0.5 });
+  }
+
+  // A rock crashing down: a short boom and rubble (smaller than a strike).
+  // Blocked by a shield it rings; on your own city it just crumbles.
+  rockImpact(place = HERE, { blocked = false, ruined = 0, harmless = false } = {}) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    const out = this._placed(place);
+    this._noiseBurst(out, t, { from: blocked ? 3000 : 1600, to: 70, volume: harmless ? 0.35 : 0.7, attack: 0.003, decay: 1.1 });
+    if (!harmless) {
+      const boom = this.ctx.createOscillator();
+      boom.type = 'sine';
+      boom.frequency.setValueAtTime(70, t);
+      boom.frequency.exponentialRampToValueAtTime(30, t + 0.7);
+      const g = this._gain(0);
+      g.gain.setValueAtTime(0.8, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+      boom.connect(g).connect(out);
+      boom.start(t);
+      boom.stop(t + 1);
+    }
+    if (blocked) this._bell(out, t, 0.3);
+    if (ruined > 0) {
+      this._noiseBurst(out, t + 0.15, { type: 'bandpass', from: 420, to: 160, Q: 0.8, volume: Math.min(0.45, 0.12 + ruined * 0.05), attack: 0.2, decay: 1.6 });
+    }
+  }
+
+  // A rock landing in the fields: a dull thud.
+  rockLand(place = HERE) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    this._noiseBurst(this._placed(place), t, { from: 500, to: 60, volume: 0.45, attack: 0.002, decay: 0.5 });
+  }
+
   // A metallic ring (shield taking a hit).
   _bell(dest, t, volume) {
     [1, 2.76, 5.4, 8.93].forEach((ratio, i) => {

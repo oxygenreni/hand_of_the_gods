@@ -1,30 +1,42 @@
 // =============================================================
 // ui.js — everything drawn in HTML on top of the 3D world:
 // the start screen, the input-mode label, messages, and the help
-// overlay, belief bars, round timer and victory message.
+// overlay, belief bars (with worshipper counts), the miracle chips,
+// round timer and victory message.
 // =============================================================
+
+import { CONFIG } from './config.js';
 
 const HELP = {
   mouse: [
     ['Move mouse', 'Move your hand across the battlefield'],
-    ['Hold left click', 'Charge a strike · release to strike'],
-    ['Hold right click', 'Nurture your city · over your shrine: shield'],
-    ['Hold SPACE', 'Shield'],
-    ['Hold Q', 'Nurture'],
-    ['Hold E / release E', 'Charge / strike'],
+    ['Hold left click', 'Charge a strike over a rival city · release when full'],
+    ['Left click on a rock', 'Pick it up · flick the mouse and let go to throw it'],
+    ['Right click / SPACE', 'Raise a shield for a moment (time it just before a hit!)'],
+    ['Rest over damage', 'Your hand rebuilds your own city by itself'],
+    ['Hold E / release E', 'Charge / strike (keyboard)'],
     ['M', 'Switch to webcam / mouse'],
     ['H', 'Show / hide this help'],
   ],
   webcam: [
     ['Move your hand', 'Move the titan hand'],
-    ['Open palm, held still', 'Nurture your city · over your shrine: shield'],
-    ['Make a fist', 'Charge a strike'],
-    ['Open your fist fast', 'Strike'],
+    ['Point (index finger out)', 'Charge a strike over a rival city'],
+    ['Open your hand', 'Release the strike (once the orb is full)'],
+    ['Fist over a rock', 'Pick it up · swing your hand and open it to throw'],
+    ['Open palm, still, over your shrine', 'Raise a shield for a moment'],
+    ['Rest over damage', 'Your hand rebuilds your own city by itself'],
     ['C', 'Show / hide the webcam preview'],
     ['M', 'Switch to webcam / mouse'],
     ['H', 'Show / hide this help'],
   ],
 };
+
+// Short rules shown above the controls in the help overlay.
+const HELP_RULES = [
+  'Most worshippers when time runs out wins.',
+  'Belief is your power: miracles spend it, your city earns it.',
+  'A shield raised just before a strike lands is a PERFECT block: free, and the strike is hurled back.',
+];
 
 export class UI {
   constructor() {
@@ -86,7 +98,14 @@ export class UI {
 
   _fillHelp() {
     this.helpTitle.textContent = this.helpMode === 'webcam' ? 'Controls — Webcam' : 'Controls — Mouse';
+    const rules = HELP_RULES.map((text) => {
+      const row = document.createElement('div');
+      row.className = 'help-rule';
+      row.textContent = text;
+      return row;
+    });
     this.helpList.replaceChildren(
+      ...rules,
       ...HELP[this.helpMode].map(([key, action]) => {
         const row = document.createElement('div');
         row.className = 'help-row';
@@ -114,28 +133,65 @@ export class UI {
         el.className = 'belief';
         el.style.setProperty('--player-color', player.color);
         el.innerHTML = `
-          <div class="belief-top"><span class="belief-name"></span><span class="belief-value"></span></div>
-          <div class="belief-track"><div class="belief-fill"></div></div>`;
+          <div class="belief-top"><span class="belief-name"></span><span class="belief-people"></span></div>
+          <div class="belief-track"><div class="belief-fill"></div></div>
+          <div class="belief-bottom"><span>belief</span><span class="belief-value"></span></div>`;
         el.querySelector('.belief-name').textContent = player.id === localId ? `${player.name} (you)` : player.name;
         this.bars.set(player.id, {
           el,
           fill: el.querySelector('.belief-fill'),
           value: el.querySelector('.belief-value'),
+          people: el.querySelector('.belief-people'),
         });
         return el;
       })
     );
   }
 
-  updateBeliefBars(players, scale) {
+  // Belief (the bar) and worshippers (the score) for every player.
+  updateBeliefBars(players, scale, state) {
     if (!this.bars) return;
     for (const player of players) {
       const bar = this.bars.get(player.id);
       if (!bar) continue;
       const pct = Math.max(0, Math.min(100, (player.belief / scale) * 100));
       bar.fill.style.width = `${pct}%`;
-      bar.value.textContent = Math.floor(player.belief);
+      setText(bar.value, String(Math.floor(player.belief)));
+      const people = Math.floor(state?.cities[player.id]?.population ?? 0);
+      setText(bar.people, `${people.toLocaleString()} worshippers`);
     }
+  }
+
+  // ---------- Miracle chips (what YOU can do right now) ----------
+  // Greyed out when you can't afford it; the shield shows its cooldown.
+  updateMiracles(state, localId, shieldCooldownLeft) {
+    const box = document.getElementById('miracles');
+    if (!box || !state) return;
+    if (!this.chips) {
+      const make = (name) => {
+        const chip = document.createElement('div');
+        chip.className = 'miracle';
+        chip.innerHTML = `<span class="miracle-name">${name}</span><span class="miracle-cost"></span>`;
+        box.append(chip);
+        return { el: chip, cost: chip.querySelector('.miracle-cost') };
+      };
+      this.chips = { strike: make('Strike'), shield: make('Shield') };
+    }
+    const p = CONFIG.powers;
+    const me = state.players.find((pl) => pl.id === localId);
+    const powers = state.powers[localId];
+    if (!me || !powers) return;
+
+    const strike = this.chips.strike;
+    strike.el.classList.toggle('off', me.belief < p.strikeCost && !powers.charge);
+    strike.el.classList.toggle('active', !!powers.charge);
+    setText(strike.cost, String(p.strikeCost));
+
+    const shield = this.chips.shield;
+    const wait = shieldCooldownLeft;
+    shield.el.classList.toggle('off', !powers.shield && (wait > 0 || me.belief < p.shieldCost));
+    shield.el.classList.toggle('active', !!powers.shield);
+    setText(shield.cost, powers.shield ? 'up' : wait > 0 ? `${Math.ceil(wait)}s` : String(p.shieldCost));
   }
 
   // The bar shakes red when a power fails.
@@ -176,7 +232,7 @@ export class UI {
     document.getElementById('victory-eyebrow').textContent = eyebrow;
     document.getElementById('victory-title').textContent = title;
     document.getElementById('victory-scores').textContent = scores
-      .map((s) => `${s.playerId === localId ? 'You' : s.name} — ${s.belief} belief`)
+      .map((s) => `${s.playerId === localId ? 'You' : s.name} — ${s.worshippers.toLocaleString()} worshippers`)
       .join('   ·   ');
     const box = document.getElementById('victory');
     box.classList.remove('hidden', 'leaving');
@@ -196,4 +252,10 @@ export class UI {
     box.classList.remove('hidden');
     this.startScreen.classList.add('hidden');
   }
+}
+
+// Changes an element's text only when it's different (avoids needless
+// page re-layout every frame).
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
 }

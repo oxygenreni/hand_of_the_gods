@@ -8,14 +8,18 @@
 //
 // Behavior, with some randomness:
 //   • NURTURES its city when it's damaged
-//   • SHIELDS when it sees a charge aimed at it — after a reaction
-//     delay, so a quick strike can still get through
+//   • SHIELDS when it sees a charge aimed at it. The shield is a short
+//     burst, so it has to GUESS when you'll release: it raises it around
+//     the moment your charge is full. Hold a full charge a little longer
+//     and you can bait it into shielding too early.
 //   • STRIKES your city when it has enough belief
+//   • THROWS rocks: grabs one from the fields, swings its hand toward
+//     your city and lets go (with the speed a hand would need)
 // Difficulty ("easy" / "normal") is set in config.js.
 // =============================================================
 
 import { CONFIG } from './config.js';
-import { chargeProgress } from './rules.js';
+import { chargeProgress, powerSettings, shieldCooldownLeft, rockUnder, rockSpeedFor } from './rules.js';
 import { blendPoses, stepPoseWeights, gestureFromWeights } from './input/handPoses.js';
 
 const rand = (min, max) => min + Math.random() * (max - min);
@@ -31,12 +35,13 @@ export class AIGod {
   reset(state) {
     this.settings = CONFIG.ai[CONFIG.ai.difficulty] || CONFIG.ai.normal;
     this.poseWeights = { open: 1 };
-    this.task = null;              // { kind: "strike" | "nurture", ... }
+    this.task = null;              // { kind: "strike" | "nurture" | "rock", ... }
     this.nextStrikeAt = rand(6, 10); // don't strike in the first seconds
-    this.threatSeen = false;
-    this.reactAt = 0;
-    this.willReact = false;
-    this.shieldUntil = 0;
+    this.nextRockAt = rand(10, 16);
+    this.flingSpeed = 0;             // > 0 while the hand swings for a throw
+    this.threatSeen = false;   // is a rival charging at us right now?
+    this.reactAt = 0;          // when it plans to raise its shield
+    this.willReact = false;    // will it try at all (shieldChance)?
     this.lastNurture = null;
     this.wanderAt = 0;
     if (state) {
@@ -75,11 +80,13 @@ export class AIGod {
       this.goalZ = home.centerZ + Math.sin(a) * d;
       this.wanderAt = time + rand(2, 4);
     }
+    if (!this.task || this.task.kind !== 'rock') this.flingSpeed = 0;
     this._moveHand(dt);
 
     // ----- Which pose? -----
     let pose = 'open';
-    if (powers.charge) pose = 'fist';
+    if (powers.holding) pose = 'fist';
+    else if (powers.charge) pose = 'point';
     else if (powers.shield) pose = 'palmDown';
     else if (powers.nurture) pose = 'cupped';
     stepPoseWeights(this.poseWeights, pose, CONFIG.hand.poseBlendSpeed * 0.8, dt);
@@ -107,7 +114,10 @@ export class AIGod {
     const dz = this.goalZ - this.z;
     const dist = Math.hypot(dx, dz);
     if (dist < 0.01) return;
-    const step = Math.min(dist, this.settings.handSpeed * dt, dist * (1 - Math.exp(-4 * dt)) + 0.05);
+    // (While swinging to throw a rock, the hand moves fast and straight.)
+    const step = this.flingSpeed > 0
+      ? Math.min(dist, this.flingSpeed * dt)
+      : Math.min(dist, this.settings.handSpeed * dt, dist * (1 - Math.exp(-4 * dt)) + 0.05);
     this.x += (dx / dist) * step;
     this.z += (dz / dist) * step;
   }
@@ -116,38 +126,135 @@ export class AIGod {
     return Math.hypot(this.x - x, this.z - z) < distance;
   }
 
-  // ----- Defence: spot charges aimed at us, shield after a delay -----
+  // ----- Defence: spot charges aimed at us, time a shield burst -----
   _watchForThreats(state, now, powers, me, events) {
-    const threatened = state.players.some(
+    const attacker = state.players.find(
       (p) => p.id !== this.playerId && state.powers[p.id].charge?.targetId === this.playerId
     );
-    if (threatened && !this.threatSeen) {
+    if (attacker && !this.threatSeen) {
       this.threatSeen = true;
-      this.reactAt = now + rand(...this.settings.reactionDelay);
-      this.willReact = Math.random() < this.settings.shieldChance;
+      this._planShield(state, attacker, now);
     }
-    if (!threatened && this.threatSeen) {
-      this.threatSeen = false;
-      this.shieldUntil = now + rand(0.8, 1.6); // keep it up a moment after
+    if (!attacker) this.threatSeen = false;
+
+    // Its shield dropped but the attacker is still holding a charge:
+    // once the shield has cooled down, it may try again.
+    if (attacker && !this.willReact && !powers.shield && shieldCooldownLeft(state, this.playerId) <= 0 &&
+        now > this.reactAt + CONFIG.powers.shieldSeconds) {
+      this._planShield(state, attacker, now);
     }
 
     // It can't shield and strike at once: mid-charge, it commits to its strike.
-    const busyCharging = !!powers.charge;
-    const wantShield = !busyCharging && me.belief > 5 &&
-      ((this.threatSeen && this.willReact && now >= this.reactAt) || (!this.threatSeen && now < this.shieldUntil && powers.shield));
-
-    if (wantShield && !powers.shield) {
+    const ready = !powers.shield && shieldCooldownLeft(state, this.playerId) <= 0 &&
+      me.belief >= CONFIG.powers.shieldCost;
+    if (attacker && this.willReact && now >= this.reactAt && ready && !powers.charge) {
       if (powers.nurture) events.push({ type: 'nurture', playerId: this.playerId, x: this.x, z: this.z, active: false });
       this.task = null;
+      this.willReact = false; // one try per plan
       events.push({ type: 'shield', playerId: this.playerId, active: true });
-    } else if (!wantShield && powers.shield) {
-      events.push({ type: 'shield', playerId: this.playerId, active: false });
     }
+  }
+
+  // The closest rock lying in the fields around its own city.
+  _nearestRock(state, home) {
+    let best = null;
+    let bestD = CONFIG.world.cityRadius + 14;
+    for (const rock of state.rocks || []) {
+      if (rock.state !== 'ground') continue;
+      const d = Math.hypot(rock.x - home.centerX, rock.z - home.centerZ);
+      if (d < bestD) { best = rock; bestD = d; }
+    }
+    return best;
+  }
+
+  _runRockTask(state, now, powers, events) {
+    const t = this.task;
+    const s = this.settings;
+    const done = () => {
+      this.task = null;
+      this.flingSpeed = 0;
+      this.nextRockAt = now + rand(...s.rockCooldown);
+    };
+
+    if (t.phase === 'fetch') {
+      const rock = state.rocks.find((r) => r.id === t.rockId);
+      if (!rock || rock.state !== 'ground' || now > t.giveUpAt) { done(); return; }
+      this.goalX = rock.x;
+      this.goalZ = rock.z;
+      if (this._handNear(rock.x, rock.z, 1.2) && rockUnder(state, this.x, this.z)) {
+        events.push({ type: 'grab', playerId: this.playerId, x: this.x, z: this.z });
+        t.phase = 'grabbed';
+        t.since = now;
+      }
+      return;
+    }
+    if (t.phase === 'grabbed') {
+      if (now - t.since > 0.1 && !powers.holding) { done(); return; } // someone else got it
+      if (now - t.since > 0.5) this.task = this._aimRock(state, 'windup', now); // a moment of menace
+      return;
+    }
+    if (!powers.holding) { done(); return; }
+
+    if (t.phase === 'windup') {
+      // Pull the hand back, away from the target...
+      this.goalX = this.x - t.dirX * 5;
+      this.goalZ = this.z - t.dirZ * 5;
+      if (now - t.since > 0.5) { t.phase = 'swing'; t.since = now; }
+      return;
+    }
+    if (t.phase === 'swing') {
+      // ...then swing it hard toward the target and let go mid-swing.
+      this.flingSpeed = 45;
+      this.goalX = this.x + t.dirX * 20;
+      this.goalZ = this.z + t.dirZ * 20;
+      if (now - t.since > 0.25) {
+        const v = this._throwVelocity(t.targetX, t.targetZ);
+        events.push({ type: 'throw', playerId: this.playerId, x: this.x, z: this.z, vx: v.x, vz: v.z });
+        done();
+      }
+    }
+  }
+
+  // Picks a target in a rival city and the direction to swing toward it.
+  _aimRock(state, phase, now) {
+    const rivals = state.players.filter((p) => p.id !== this.playerId);
+    const city = state.cities[pick(rivals).id];
+    const standing = city.buildings.filter((b) => b.state === 'intact');
+    const b = standing.length ? pick(standing) : { x: city.centerX, z: city.centerZ };
+    const a = Math.random() * Math.PI * 2;
+    const err = Math.random() * this.settings.rockAimError;
+    const targetX = b.x + Math.cos(a) * err;
+    const targetZ = b.z + Math.sin(a) * err;
+    const d = Math.hypot(targetX - this.x, targetZ - this.z) || 1;
+    return {
+      kind: 'rock', phase, since: now, targetX, targetZ,
+      dirX: (targetX - this.x) / d, dirZ: (targetZ - this.z) / d,
+    };
+  }
+
+  // The hand velocity that would send a rock from the hand to (tx, tz),
+  // using the same flight rules as rules.js. (The AI gets no aim assist.)
+  _throwVelocity(tx, tz) {
+    const distance = Math.hypot(tx - this.x, tz - this.z);
+    const handSpeed = rockSpeedFor(distance) / CONFIG.rocks.throwScale;
+    return { x: ((tx - this.x) / (distance || 1)) * handSpeed, z: ((tz - this.z) / (distance || 1)) * handSpeed };
+  }
+
+  // Decide whether, and when, to raise the shield against this attacker:
+  // around the moment its charge becomes full (see ai.shieldTiming).
+  _planShield(state, attacker, now) {
+    const charge = state.powers[attacker.id].charge;
+    const full = charge.startTime + powerSettings(attacker).chargeTime;
+    this.willReact = Math.random() < this.settings.shieldChance;
+    this.reactAt = Math.max(now + 0.2, full + rand(...this.settings.shieldTiming));
   }
 
   // ----- Offence and repair -----
   _runTasks(state, now, me, home, powers, events) {
     const s = this.settings;
+
+    // Still holding a rock (e.g. it shielded mid-throw): finish the throw.
+    if (!this.task && powers.holding) this.task = this._aimRock(state, 'swing', now);
 
     // Choose a new task when idle.
     if (!this.task) {
@@ -157,6 +264,9 @@ export class AIGod {
       if (broken.length >= s.nurtureWhenDamaged && me.belief > 15 && (!strikeAffordable || Math.random() < 0.6)) {
         const b = pick(broken);
         this.task = { kind: 'nurture', x: b.x, z: b.z, until: now + rand(5, 9) };
+      } else if (now >= this.nextRockAt && rivals.length && this._nearestRock(state, home)) {
+        const rock = this._nearestRock(state, home);
+        this.task = { kind: 'rock', phase: 'fetch', rockId: rock.id, giveUpAt: now + 6 };
       } else if (strikeAffordable && now >= this.nextStrikeAt && rivals.length) {
         // Aim at a random standing building in a rival city (with some error).
         const rivalCity = state.cities[pick(rivals).id];
@@ -198,6 +308,12 @@ export class AIGod {
           }
         }
       }
+      return;
+    }
+
+    // --- Rock: fetch one, grab it, swing toward the rival, let go ---
+    if (this.task.kind === 'rock') {
+      this._runRockTask(state, now, powers, events);
       return;
     }
 

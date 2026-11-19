@@ -45,50 +45,100 @@ export const CONFIG = {
   ai: {
     difficulty: 'normal',       // "easy" or "normal"
     easy: {
-      reactionDelay: [2.0, 3.6],  // seconds before it shields (a charge takes 2.5 s)
+      // When it raises its shield, in seconds relative to the moment your
+      // charge becomes full (negative = before). Its shield only lasts
+      // `powers.shieldSeconds`, so holding a full charge a little longer
+      // can bait it into shielding too early.
+      shieldTiming: [-0.2, 1.4],
       shieldChance: 0.5,          // chance it shields at all when attacked
       strikeCooldown: [12, 18],   // seconds between its strikes (min, max)
       beliefReserve: 40,          // keeps this much belief after paying for a strike
       aimError: 5,                // how far its strikes can miss (world units)
       handSpeed: 16,              // how fast its hand moves
       nurtureWhenDamaged: 4,      // starts nurturing at this many damaged buildings
+      rockCooldown: [14, 22],     // seconds between its rock throws
+      rockAimError: 8,            // how far its rocks can miss
     },
     normal: {
-      reactionDelay: [1.2, 2.9],
+      shieldTiming: [-0.5, 0.7],
       shieldChance: 0.85,
       strikeCooldown: [7, 12],
       beliefReserve: 20,
       aimError: 2.5,
       handSpeed: 22,
       nurtureWhenDamaged: 3,
+      rockCooldown: [8, 14],
+      rockAimError: 5,
     },
   },
 
   // ---------- Powers ----------
   powers: {
     // STRIKE
-    strikeCost: 40,             // one-time cost, paid when the charge begins
+    strikeCost: 40,             // paid when the strike is released (you need it to start charging)
     chargeTime: 2.5,            // seconds of charging before a strike is ready
     strikeRadius: 7,            // buildings this close to the impact are ruined
     damageRadiusFactor: 1.7,    // ...and up to radius × this are damaged
     peopleLostPerRuin: 15,      // worshippers lost per ruined building
-    fizzleRefund: 0,            // fraction of the cost refunded if released early (0 = none)
-    // SHIELD
-    shieldDrainPerSecond: 6,    // belief per second while the shield is up
-    shieldHitCost: 25,          // extra belief lost when a strike hits the shield
-    // NURTURE
-    nurtureCostPerSecond: 2,
+    fizzleCost: 0.25,           // fraction of the cost lost if released before full charge
+    // SHIELD: a short burst. Raise it just before a strike lands.
+    shieldCost: 10,             // belief to raise it
+    shieldSeconds: 1.6,         // how long it stays up
+    shieldCooldown: 4,          // seconds after it drops before it can be raised again
+    shieldHitCost: 15,          // belief lost when a strike hits it (an ordinary block)
+    perfectBlockWindow: 0.5,    // raised this close before the impact = PERFECT block:
+                                //   free, and a smaller strike is thrown back at the attacker
+    reflectRadius: 4.5,         // size of that thrown-back strike
+    // NURTURE: happens by itself while your hand rests over damage in your own city.
+    nurtureCostPerSecond: 2,    // only paid while something is actually being rebuilt
     nurtureRadius: 6,           // buildings this close to the palm rebuild
     rebuildSpeed: 0.35,         // rebuild progress per second (1 = fully rebuilt)
     damagedStartProgress: 0.6,  // a damaged building starts rebuilding from here
     // AIMING
-    shrineRadius: 4.5,          // palm this close to your shrine = shield
+    shrineRadius: 4.5,          // webcam: open palm held still this close to your shrine = shield
     targetMargin: 2,            // how far outside a city still counts as "over" it
     // Separate values for webcam players (see "Balance notes" in the spec).
     webcam: {
       strikeRadius: 7.5,
       chargeTime: 2.3,
     },
+  },
+
+  // ---------- Rocks (pick up and throw) ----------
+  rocks: {
+    perCity: 4,                 // rocks lying in the fields around each city
+    size: 2.2,                  // how big a rock looks
+    grabRadius: 4,              // your hand must be this close above a rock to grab it
+    holdBelowPalm: 3.5,         // a held rock hangs this far below the palm
+    pickupSeconds: 0.18,        // how long a grabbed rock takes to fly up into the hand
+    pickupPop: 0.3,             // it swells by this much (0.3 = 30%) as it lands in the hand...
+    pickupFlash: 2.2,           // ...and flashes this brightly in the holder's color
+    // THROWING: the rock takes your hand's speed and direction when you let go.
+    velocityWindow: 0.2,        // seconds of hand movement looked at when you let go...
+    velocitySpan: 0.06,         // ...measured over this short stretch (the fastest one counts)
+    throwScale: 1.0,            // hand speed × this = rock speed
+    maxSpeed: 90,               // fastest possible throw (enough to reach across the abyss)
+    minSpeed: 6,                // slower than this and the rock is just dropped
+    throwLift: 6,               // upward speed every throw starts with...
+    liftPerSpeed: 0.05,         // ...plus this much per unit of speed (faster = higher arc)
+    gravity: 32,
+    // IMPACT
+    damageRadius: 3,            // buildings this close to the impact are ruined (at the reference speed)
+    referenceSpeed: 60,         // faster rocks hit harder, slower ones softer (0.6× – 1.4×)
+    hitHeight: 2.5,             // over a city, rocks hit at about rooftop height
+    respawnSeconds: 6,          // a shattered or lost rock reappears near its city after this
+    cost: 0,                    // belief per throw (0 = rocks are free, but limited)
+    // AIM ASSIST: a throw that goes ROUGHLY toward a rival city is nudged
+    // toward a throw that would hit the part of the city you aimed at.
+    //   strength: 0 = off, 1 = always perfect
+    //   angle:    only throws within this many degrees of the city get help
+    //   minPower / maxPower: only throws between this × and this × the
+    //             "right" strength get help (a gentle toss stays a toss)
+    aimAssist: {
+      webcam: { strength: 0.7, angle: 40, minPower: 0.4, maxPower: 2.2 },
+      mouse:  { strength: 0,   angle: 15, minPower: 0.6, maxPower: 1.5 },
+    },
+    color: '#6e645c',
   },
 
   // ---------- Effects ----------
@@ -101,6 +151,7 @@ export const CONFIG = {
     columnDropSeconds: 0.12,    // how long the strike column takes to fall from the sky
     scorchSeconds: 18,          // how long a burnt crater glows, cools and fades
     shieldRiseSeconds: 0.45,    // how long the shield dome takes to rise
+    reflectDelay: 0.4,          // a strike thrown back by a perfect block lands this much later
   },
 
   // ---------- Audio ----------
@@ -195,6 +246,18 @@ export const CONFIG = {
     crackGlow: 1.8,             // brightness of the glowing cracks
     chargeGlow: 1.5,            // extra crack brightness at full charge (cracks also turn crimson)
     shadowOpacity: 0.55,        // the soft dark blob under the hand
+
+    // The sculpted hand made in Blender (falls back to the sphere hand if it can't load).
+    model: {
+      enabled: true,            // false = always use the classic sphere hand
+      url: 'assets/Hand.glb',   // capital H matters: GitHub Pages treats upper/lower case as different
+      meshName: 'Cube_Retopo',  // which mesh in the file to use (its name in Blender); '' = the first one
+      weightSharpness: 6,       // how sharply each joint bends the skin (higher = stiffer, crisper joints)
+      stoneColor: '#8a817a',
+      stoneScale: 0.6,          // size of the light/dark blotches in the stone (higher = smaller)
+      crackScale: 0.9,          // how dense the crack network is (higher = more, smaller cracks)
+      crackWidth: 0.07,         // how thick the glowing cracks are
+    },
   },
 
   // ---------- Webcam mode (hand tracking) ----------
@@ -225,6 +288,12 @@ export const CONFIG = {
     fistExit: 0.42,             // ...and it stays a fist until above this
     openEnter: 0.72,            // openness above this → open palm
     openExit: 0.58,             // ...and it stays open until below this
+    // POINTING (charges a strike): the index finger straight, the others curled.
+    // Measured per finger, as (wrist→tip) ÷ (wrist→knuckle): ~2 straight, ~1 curled.
+    pointIndexEnter: 1.65,      // index at least this straight → can count as pointing...
+    pointIndexExit: 1.45,       // ...and keeps counting until it bends below this
+    pointOthersEnter: 1.35,     // the other three (on average) at most this straight...
+    pointOthersExit: 1.55,      // ...and pointing ends if they open past this
 
     // OPEN PALM HELD STILL → nurture / shield
     stillSpeed: 5,              // hand counts as "still" below this speed
@@ -235,6 +304,10 @@ export const CONFIG = {
     lostGraceSeconds: 0.3,      // brief dropouts (motion blur) are ignored
     lostMessageSeconds: 1.5,    // after this long, tell the player
     poseFadeSpeed: 3,           // how quickly a lost hand relaxes to open
+
+    // LEFT OR RIGHT HAND
+    handednessFrames: 6,        // frames in a row that must agree before the hand switches sides
+    handednessThreshold: 0.2,   // below this the hand is seen edge-on and keeps its last side (0..1)
 
     previewOnStart: true,       // show the small camera preview at first (C toggles)
   },

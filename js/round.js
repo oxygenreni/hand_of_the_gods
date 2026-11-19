@@ -2,7 +2,7 @@
 // round.js — rounds, scoring and the reset between rounds.
 //
 // A round moves through four phases (stored in gameState.phase):
-//   "playing"  — 3 minutes of play; powers work
+//   "playing"  — 3 minutes of play; powers work (most worshippers wins)
 //   "victory"  — the winner is announced
 //   "crumble"  — every city crumbles to ash
 //   "regrow"   — a new world grows out of the rubble, then "playing" again
@@ -14,12 +14,19 @@
 import { CONFIG } from './config.js';
 import { createGameState, randomSeed } from './gameState.js';
 
-// Highest belief wins. Returns { winnerId (null on a tie), scores }.
+// The god with the most WORSHIPPERS (living people in their city) wins.
+// Belief is only the power you spend, so using miracles never costs
+// you the round. Returns { winnerId (null on a tie), scores }.
 export function scoreRound(state) {
   const scores = state.players
-    .map((p) => ({ playerId: p.id, name: p.name, belief: Math.floor(p.belief) }))
-    .sort((a, b) => b.belief - a.belief);
-  const tie = scores.length > 1 && scores[0].belief === scores[1].belief;
+    .map((p) => ({
+      playerId: p.id,
+      name: p.name,
+      worshippers: Math.floor(state.cities[p.id]?.population ?? 0),
+      belief: Math.floor(p.belief),
+    }))
+    .sort((a, b) => b.worshippers - a.worshippers);
+  const tie = scores.length > 1 && scores[0].worshippers === scores[1].worshippers;
   return { winnerId: tie ? null : scores[0].playerId, scores };
 }
 
@@ -92,6 +99,11 @@ export class RoundManager {
       powers.charge = null;
       powers.shield = false;
       powers.nurture = null;
+      powers.holding = null;
+    }
+    // Rocks in hands or in the air simply vanish (the next world has new ones).
+    for (const rock of state.rocks || []) {
+      if (rock.state === 'held' || rock.state === 'flying') rock.state = 'gone';
     }
     const { winnerId, scores } = scoreRound(state);
     state.phase = 'victory';
@@ -123,6 +135,7 @@ export class RoundManager {
     state.layout = fresh.layout;
     state.cities = fresh.cities;
     state.powers = fresh.powers;
+    state.rocks = fresh.rocks;
     state.time = 0;
     for (const city of Object.values(state.cities)) {
       for (const b of city.buildings) { b.state = 'rebuilding'; b.progress = 0; }

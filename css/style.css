@@ -230,6 +230,37 @@ h1 {
 }
 .belief-name { color: var(--player-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .belief-value { color: #f4e7d4; font-variant-numeric: tabular-nums; }
+.belief-people { color: #f4e7d4; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.belief-bottom {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-family: var(--title-font);
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+/* Miracle chips: what you can do right now (greyed out = can't). */
+#miracles { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.miracle {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 10px;
+  background: rgba(10, 6, 5, 0.55);
+  border: 1px solid var(--line);
+  font-family: var(--title-font);
+  font-size: 0.66rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink);
+  transition: opacity 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+.miracle-cost { color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.miracle.off { opacity: 0.35; }
+.miracle.active { border-color: #ff8a5a; box-shadow: 0 0 12px rgba(255, 120, 60, 0.45); }
 .belief-track { height: 6px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
 .belief-fill {
   height: 100%;
@@ -312,6 +343,8 @@ h1 {
 }
 .help-key { font-family: var(--title-font); font-size: 0.8rem; letter-spacing: 0.08em; color: #f4e7d4; padding-top: 2px; }
 .help-foot { margin: 14px 0 0; color: var(--ink-dim); font-size: 0.95rem; }
+.help-rule { padding: 4px 0; font-size: 1rem; font-style: italic; color: var(--ink-dim); }
+.help-rule:last-of-type { margin-bottom: 10px; }
 @media (max-width: 480px) {
   .help-row { grid-template-columns: 1fr; gap: 2px; }
 }

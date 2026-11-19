@@ -4,7 +4,7 @@
 //
 // Produces the SAME hand-data format as the mouse:
 //   { playerId, landmarks: [[x,y,z] x21], gesture, worldX, worldZ }
-// and the same intent: { charge, shield, nurture, palm }.
+// and the same intent: { strike, grab, shield, palm, rest } (see powers.js).
 //
 // How it works, step by step:
 //   1. Ask the browser for the camera (getUserMedia).
@@ -16,8 +16,11 @@
 //      battlefield, exactly like a mouse cursor would.
 //
 // Gestures → powers:
-//   Fist held               → charge   · open it fast → strike
-//   Open palm, held still   → palm     (nurture your city / shield your shrine)
+//   Point (index finger out) → charge a strike · open your hand → release it
+//   Fist                     → grab a rock     · open your hand → throw it
+//   Open palm, held still    → palm (shield over your shrine)
+// Once a point or a fist starts an action, it lasts until the hand OPENS,
+// so the fingers can wobble in between without cancelling anything.
 // =============================================================
 
 import { CONFIG } from '../config.js';
@@ -127,7 +130,16 @@ export class WebcamInput {
     this.lastVideoTime = -1;
     this.rawOpenness = 1;
     this.openness = 1;
+    this.rawFingers = [2, 2, 2, 2]; // per-finger straightness (index..pinky)
+    this.fingers = [2, 2, 2, 2];    // ...smoothed
     this.gesture = 'open';
+    this.action = null;             // 'strike' | 'grab' | null (see update)
+    // Which hand the camera sees. The 3D hand is a right hand; a left hand
+    // is mirrored into a right-hand shape here, and titanHand.js flips the
+    // drawing back, so it shows as a left hand without turning upside down.
+    this.handedness = 'right';
+    this.handCandidate = 'right';   // what this frame's hand shape says...
+    this.handCandidateFor = 0;      // ...and for how many frames in a row
     this.stillFor = 0;
     this.palmActive = false;
   }
@@ -214,14 +226,17 @@ export class WebcamInput {
   }
 
   getIntent() {
+    const on = this.enabled;
     return {
-      charge: this.enabled && this.gesture === 'fist',
+      strike: on && this.action === 'strike', // started by pointing
+      grab: on && this.action === 'grab',     // started by a fist
       shield: false,
-      nurture: false,
-      // Shield over your shrine, nurture elsewhere in your city. Only over your
-      // own city: an open hand resting over a rival (e.g. right after a strike)
-      // is just a hand at rest, not a request to nurture.
+      // Open palm held still: shield over your shrine, nurture elsewhere in
+      // your city. Only over your own city: an open hand resting over a
+      // rival (e.g. right after a strike) is just a hand at rest.
       palm: this.palmActive && this._overOwnCity(),
+      // A hand that isn't doing anything nurtures damage beneath it in your city.
+      rest: on && this.action === null && this.gesture !== 'fist',
     };
   }
 
@@ -255,6 +270,28 @@ export class WebcamInput {
     this._readHand(hand, v.videoWidth / v.videoHeight);
   }
 
+  // Left or right hand? Going from the wrist, the index knuckle and the
+  // pinky knuckle sit in one order for a right hand and the opposite
+  // order for a left hand (a mirror image). If they're in the "left"
+  // order, the hand gets mirrored, so the 3D hand can never end up
+  // upside down, whichever hand you use or whichever side faces the camera.
+  // When the hand is seen edge-on the order is unclear, so the old answer is
+  // kept; and it only switches after a few frames in a row agree.
+  _readHandedness(pts) {
+    const cfg = CONFIG.webcam;
+    const ax = pts[17][0] - pts[5][0], ay = pts[17][1] - pts[5][1]; // index → pinky knuckle
+    const fx = pts[9][0] - pts[0][0], fy = pts[9][1] - pts[0][1];   // wrist → middle knuckle
+    const order = (ay * fx - ax * fy) / ((Math.hypot(ax, ay) * Math.hypot(fx, fy)) || 1e-6);
+
+    let seen = this.handCandidate;
+    if (order > cfg.handednessThreshold) seen = 'right';
+    else if (order < -cfg.handednessThreshold) seen = 'left';
+
+    if (seen === this.handCandidate) this.handCandidateFor++;
+    else { this.handCandidate = seen; this.handCandidateFor = 1; }
+    if (this.handCandidateFor >= cfg.handednessFrames) this.handedness = seen;
+  }
+
   // Turns the tracker's 21 points into: an aim point, an openness value,
   // and a hand shape in the same units as the preset poses.
   _readHand(hand, aspect) {
@@ -277,24 +314,44 @@ export class WebcamInput {
     // OPENNESS: for each finger, (wrist→tip) ÷ (wrist→knuckle).
     // About 2 for a straight finger, about 1 when curled into the palm.
     let ratio = 0;
-    for (const [knuckle, tip] of FINGERS) ratio += dist(pts[tip], pts[0]) / (dist(pts[knuckle], pts[0]) || 1e-6);
+    FINGERS.forEach(([knuckle, tip], i) => {
+      const r = dist(pts[tip], pts[0]) / (dist(pts[knuckle], pts[0]) || 1e-6);
+      this.rawFingers[i] = r; // kept per finger, to recognise pointing
+      ratio += r;
+    });
     ratio /= FINGERS.length;
     this.rawOpenness = clamp((ratio - cfg.fistRatio) / (cfg.openRatio - cfg.fistRatio), 0, 1);
 
     // SHAPE: wrist at the same spot and the same size as the preset poses,
     // so moving closer to / further from the camera doesn't change anything.
+    // LEFT OR RIGHT: decided from the hand's own shape (see _readHandedness).
+    // A left hand is mirrored (left ↔ right) so it has a right hand's shape.
+    this._readHandedness(pts);
     const w = pts[0];
     const k = LANDMARK_SCALE / (dist(pts[0], pts[9]) || 1e-6);
+    const mirror = this.handedness === 'left' ? -1 : 1;
     this.target = pts.map(([x, y, z]) => [
-      0.5 + (x - w[0]) * k,
+      0.5 + (x - w[0]) * k * mirror,
       0.5 + (y - w[1]) * k,
       (z - w[2]) * k * cfg.depthScale,
     ]);
   }
 
-  // Fist / cupped / open, with two thresholds each so it doesn't flicker.
+  // Pointing: the index finger straight while the other three are curled.
+  // (Thresholds loosen once pointing has started, so it doesn't flicker.)
+  _isPointing() {
+    const c = CONFIG.webcam;
+    const [index, ...others] = this.fingers;
+    const rest = others.reduce((a, b) => a + b, 0) / others.length;
+    if (this.gesture === 'point') return index >= c.pointIndexExit && rest <= c.pointOthersExit;
+    return index >= c.pointIndexEnter && rest <= c.pointOthersEnter;
+  }
+
+  // Point / fist / cupped / open, with two thresholds each so it doesn't flicker.
   _nextGesture(o) {
     const c = CONFIG.webcam;
+    if (this._isPointing()) return 'point';
+    if (this.gesture === 'point') return o <= c.fistEnter ? 'fist' : o >= c.openEnter ? 'open' : 'cupped';
     if (this.gesture === 'fist') {
       if (o <= c.fistExit) return 'fist';
       return o >= c.openEnter ? 'open' : 'cupped';
@@ -322,6 +379,7 @@ export class WebcamInput {
     if (!tracking) {
       this.target = POSES.open;
       this.rawOpenness = 1;
+      this.rawFingers = [2, 2, 2, 2];
     }
 
     // SMOOTH the finger shape and the openness (lerp toward the target).
@@ -333,6 +391,7 @@ export class WebcamInput {
       p[2] += (t[2] - p[2]) * kShape;
     }
     this.openness += (this.rawOpenness - this.openness) * kShape;
+    for (let i = 0; i < 4; i++) this.fingers[i] += (this.rawFingers[i] - this.fingers[i]) * kShape;
 
     // SMOOTH the position, and measure how fast the hand moves.
     const kPos = 1 - Math.exp(-cfg.positionSmoothing * dt);
@@ -344,6 +403,15 @@ export class WebcamInput {
 
     // GESTURE.
     this.gesture = tracking ? this._nextGesture(this.openness) : 'open';
+
+    // ACTION: pointing starts a strike charge, a fist grabs. Either lasts
+    // until the hand opens (that's the release / the throw).
+    if (this.action === null) {
+      if (this.gesture === 'point') this.action = 'strike';
+      else if (this.gesture === 'fist') this.action = 'grab';
+    } else if (this.gesture === 'open') {
+      this.action = null;
+    }
 
     // OPEN PALM HELD STILL → palm power. Once active, slow moves are fine
     // (nurture follows your palm); a fast sweep or closing the hand ends it.
@@ -375,6 +443,7 @@ export class WebcamInput {
       playerId: this.playerId,
       landmarks: this.landmarks.map((p) => p.slice()),
       gesture: this.gesture,
+      handedness: this.handedness, // 'left' or 'right' (mouse and AI hands are always right)
       worldX: this.worldX,
       worldZ: this.worldZ,
     };
@@ -391,7 +460,8 @@ export class WebcamInput {
     const hand = this.rawLandmarks;
     if (!hand) return;
 
-    const color = this.gesture === 'fist' ? '#ff5a3c'
+    const color = this.gesture === 'fist' ? '#ffb060'
+      : this.gesture === 'point' ? '#ff5a3c'
       : this.palmActive ? '#ffd27a'
       : this.gesture === 'cupped' ? '#ffb060' : '#e9dccb';
     const X = (p) => (1 - p.x) * c.width; // mirrored, like the video
@@ -415,7 +485,10 @@ export class WebcamInput {
     }
 
     // Which gesture the game is reading (useful for tuning config.js).
-    const label = this.gesture === 'open' && this.palmActive ? 'open · still' : this.gesture;
+    const label = this.gesture === 'open' && this.palmActive ? 'open · still'
+      : this.action === 'strike' ? `${this.gesture} · charging`
+      : this.action === 'grab' ? `${this.gesture} · grabbing`
+      : this.gesture;
     g.font = '600 30px Cinzel, Georgia, serif';
     g.fillStyle = 'rgba(0, 0, 0, 0.6)';
     g.fillText(label.toUpperCase(), 18, 46);

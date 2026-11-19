@@ -1,5 +1,5 @@
 // =============================================================
-// handPoses.js — preset hand shapes (open, fist, cupped, palm-down)
+// handPoses.js — preset hand shapes (open, fist, cupped, palm-down, point)
 // written in the SAME 21-landmark format that MediaPipe produces
 // from a webcam. Mouse mode and the AI god blend between these, so
 // every hand in the game is drawn the same way.
@@ -38,9 +38,10 @@ function direction(yaw, pitch) {
 // Builds 21 landmarks from a few simple "muscle" settings.
 //   spread:  how far the fingers fan apart
 //   curl:    [knuckle, middle joint, tip joint] bend for the four fingers
+//   fingerCurls: optional, a separate curl for each finger (index..pinky)
 //   thumb:   { yaw, inward, pitch } how the thumb points and folds
 //   arch:    how much the palm cups (outer knuckles drop)
-function buildPose({ spread, curl, thumb, arch = 0 }) {
+function buildPose({ spread, curl, fingerCurls = null, thumb, arch = 0 }) {
   const points = new Array(21);
   points[0] = [0, 0, 0]; // wrist
 
@@ -63,9 +64,10 @@ function buildPose({ spread, curl, thumb, arch = 0 }) {
     let q = [f.base[0], f.base[1] - arch * f.arch, f.base[2]];
     points[start] = q;
     const fyaw = f.yaw * spread;
+    const c = fingerCurls ? fingerCurls[fi] : curl;
     let fpitch = 0;
     for (let j = 0; j < 3; j++) {
-      fpitch += curl[j];
+      fpitch += c[j];
       const d = direction(fyaw, fpitch);
       q = [q[0] + d[0] * f.lengths[j], q[1] + d[1] * f.lengths[j], q[2] + d[2] * f.lengths[j]];
       points[start + 1 + j] = q;
@@ -100,6 +102,15 @@ export const POSES = {
     curl: [0.45, 0.55, 0.35],
     thumb: { yaw: -0.8, inward: 0.3, pitch: 0.35 },
     arch: 1.0,
+  }),
+  // Pointing: the index finger straight out, the others curled into the
+  // palm, the thumb tucked. Used while charging a strike.
+  point: buildPose({
+    spread: 0.35,
+    curl: [1.45, 1.7, 1.1],
+    fingerCurls: [[-0.02, 0.04, 0.03], [1.45, 1.7, 1.1], [1.45, 1.7, 1.1], [1.4, 1.65, 1.1]],
+    thumb: { yaw: -0.5, inward: 0.75, pitch: 0.45 },
+    arch: 0.3,
   }),
   // Flat, fingers together, held protectively over the city.
   palmDown: buildPose({

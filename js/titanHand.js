@@ -2,14 +2,16 @@
 // titanHand.js — draws a LIST of colossal hands (yours, the AI god's,
 // and later other players') plus the shadows they cast.
 //
-// Each hand is built from the 21 landmarks: stone/iron knuckles and
-// bones with glowing cracks in the owner's color. It only READS the
-// hand data; it never changes the game.
+// Each hand follows the 21 landmarks. It is drawn with the sculpted
+// model from Blender (handModel.js) once that has loaded; until then,
+// or if it can't load, with the classic stone knuckles and bones.
+// It only READS the hand data; it never changes the game.
 // =============================================================
 
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { chargeProgress } from './rules.js';
+import { loadHandModel, SkinnedHand } from './handModel.js';
 
 // The cracks' color while a strike is fully charged.
 const CHARGE_RED = new THREE.Color(1, 0.12, 0.06);
@@ -179,6 +181,13 @@ class HandVisual {
     this.bank = 0;
   }
 
+  // Swaps the classic sphere hand for the sculpted model.
+  attachModel(model) {
+    this.skinned = new SkinnedHand(model, this.color);
+    this.group.add(this.skinned.mesh);
+    for (const m of [this.joints, this.bones, this.palm]) m.visible = false;
+  }
+
   // Positions every joint and bone from the 21 landmarks.
   // `charge` (0..1) is how far along this god's strike charge is.
   setFromHandData(hand, facingAngle, groundY, dt, time, charge = 0) {
@@ -201,6 +210,15 @@ class HandVisual {
       this.points[i].set((lm[i][0] - cx) * k, (lm[i][2] - cz) * k * cfg.depthScale, (lm[i][1] - cy) * k);
     }
 
+    // The sculpted model bends to the landmarks; the classic hand is hidden.
+    if (this.skinned) this.skinned.pose(this.points);
+    else this._poseClassic(cfg);
+
+    this._placeAndGlow(hand, facingAngle, groundY, dt, time, charge);
+  }
+
+  // The classic hand: spheres at the joints, stretched cylinders between.
+  _poseClassic(cfg) {
     // Joints.
     for (let i = 0; i < 21; i++) {
       const r = JOINT_RADII[i] * cfg.size;
@@ -238,6 +256,11 @@ class HandVisual {
     this.palm.position.set(0, 0, 0).addScaledVector(p0, 0.25).addScaledVector(p9, 0.75)
       .lerp(new THREE.Vector3().addVectors(p5, p17).multiplyScalar(0.5), 0.3);
     this.palm.scale.set(width * 0.62 + 0.15 * cfg.size, 0.2 * cfg.size, length * 0.58);
+  }
+
+  // Hovering, banking, crack glow and the ground shadow (both hand styles).
+  _placeAndGlow(hand, facingAngle, groundY, dt, time, charge) {
+    const cfg = CONFIG.hand;
 
     // Place the whole hand above its target point.
     const bob = Math.sin(time * cfg.breathingSpeed) * 0.35;
@@ -257,14 +280,20 @@ class HandVisual {
 
     // Fingers point from the owner's city toward the abyss.
     this.group.rotation.set(-cfg.tiltDown, Math.PI / 2 - facingAngle, this.bank);
+    // A left hand arrives mirrored into a right-hand shape (see webcamInput.js);
+    // flipping the drawing left ↔ right turns it back into a left hand.
+    this.group.scale.x = hand.handedness === 'left' ? -1 : 1;
 
     // Glowing cracks pulse slowly. They burn brighter in a fist, and as a
     // strike charges they turn crimson and flare; at full charge they flicker.
-    const fistBoost = hand.gesture === 'fist' ? 1.6 : 1;
+    const fistBoost = hand.gesture === 'fist' || hand.gesture === 'point' ? 1.6 : 1;
     const chargeBoost = 1 + charge * cfg.chargeGlow;
     const pulse = charge >= 1 ? 0.85 + 0.3 * Math.sin(time * 22) : 0.85 + 0.2 * Math.sin(time * 1.7);
-    this.material.emissive.copy(this.color).lerp(CHARGE_RED, charge);
-    this.material.emissiveIntensity = cfg.crackGlow * fistBoost * chargeBoost * pulse;
+    const materials = this.skinned ? [this.material, this.skinned.material] : [this.material];
+    for (const m of materials) {
+      m.emissive.copy(this.color).lerp(CHARGE_RED, charge);
+      m.emissiveIntensity = cfg.crackGlow * fistBoost * chargeBoost * pulse;
+    }
 
     // Ground shadow + marker (hidden over the abyss).
     const overGround = Number.isFinite(groundY);
@@ -284,6 +313,7 @@ class HandVisual {
     this.scene.remove(this.group, this.shadow, this.marker);
     for (const m of [this.joints, this.bones, this.palm, this.shadow, this.marker]) m.geometry.dispose();
     this.material.dispose();
+    if (this.skinned) this.skinned.dispose();
     this.shadow.material.dispose();
     this.marker.material.dispose();
   }
@@ -296,6 +326,15 @@ export class TitanHandRenderer {
     this.scene = scene;
     this.world = world;
     this.visuals = new Map(); // playerId → HandVisual
+    this.model = null;        // the sculpted hand, once loaded
+
+    if (CONFIG.hand.model.enabled) {
+      loadHandModel().then((model) => {
+        if (!model) return; // failed: keep the classic hand
+        this.model = model;
+        for (const visual of this.visuals.values()) visual.attachModel(model);
+      });
+    }
   }
 
   // `hands` is a list of hand-data objects; `players` is the player list.
@@ -308,6 +347,7 @@ export class TitanHandRenderer {
       if (!visual) {
         const player = players.find((p) => p.id === hand.playerId);
         visual = new HandVisual(this.scene, player ? player.color : '#ffffff');
+        if (this.model) visual.attachModel(this.model);
         this.visuals.set(hand.playerId, visual);
       }
       const facing = this.world.getCityAngle(hand.playerId);

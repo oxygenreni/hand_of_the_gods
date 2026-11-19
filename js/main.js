@@ -19,23 +19,25 @@ import { TitanHandRenderer } from './titanHand.js';
 import { InputManager } from './input/inputManager.js';
 import { UI } from './ui.js';
 import { createSinglePlayerState, getLocalPlayer } from './gameState.js';
-import { applyEvent, tick } from './rules.js';
+import { applyEvent, tick, shieldCooldownLeft } from './rules.js';
 import { Powers } from './powers.js';
 import { Effects } from './effects.js';
 import { SoundEngine } from './audio.js';
 import { AIGod } from './aiGod.js';
 import { RoundManager } from './round.js';
+import { RockRenderer } from './rocks.js';
 
 // The first hint after entering, for each input mode.
 const INTRO_MESSAGES = {
-  mouse: 'Hold left click over the rival city to charge a strike. Press H for help.',
-  webcam: 'Make a fist over the rival city to charge, then open it fast to strike. Press H for help.',
+  mouse: 'Most worshippers wins. Hold left click over the rival city to strike; right click to shield. H for help.',
+  webcam: 'Most worshippers wins. Point at the rival city to charge, open your hand when the orb is full. H for help.',
 };
 
 // Friendly messages for powers that fail.
 const FAIL_MESSAGES = {
   noBelief: 'Your worshippers have no more belief to give.',
   ownCity: 'You cannot strike your own city.',
+  cooldown: 'Your shield is still gathering strength.',
 };
 
 function init() {
@@ -61,6 +63,7 @@ function init() {
   const effects = new Effects(titan, world, audio, localPlayer.id);
   effects.reset(gameState);
   const hands = new TitanHandRenderer(titan.scene, world);
+  const rocks = new RockRenderer(titan.scene, world);
   const powers = new Powers(localPlayer.id);
   const input = new InputManager({
     canvas: titan.canvas,
@@ -117,10 +120,19 @@ function init() {
         ui.flashBar(r.playerId);
         if (r.playerId === localPlayer.id) ui.showMessage(FAIL_MESSAGES[r.reason] || 'The power fails.', 2.5);
       }
+      if (r.type === 'strike') announceStrike(r);
       if (r.type === 'roundEnd') ui.showVictory(r, localPlayer.id);
       if (r.type === 'newRound') startNewWorld();
       if (r.type === 'roundStart') ui.showMessage(`Round ${r.number}. A new age begins.`, 3);
     }
+  }
+
+  // Messages for the moments that matter: perfect blocks and thrown-back strikes.
+  function announceStrike(r) {
+    const me = localPlayer.id;
+    if (r.perfect && r.targetId === me) ui.showMessage('Perfect block! Your shield hurls the strike back.', 3);
+    else if (r.perfect && r.playerId === me) ui.showMessage('Perfectly blocked. Your strike is hurled back at you!', 3);
+    else if (r.blocked && !r.reflected && r.targetId === me) ui.showMessage('Blocked. Raise it just before the hit for a perfect block.', 3);
   }
 
   // The old world has crumbled: build the new layout (it grows from rubble).
@@ -143,6 +155,7 @@ function init() {
 
     // 1–2. Input → hand data → power events.
     const handList = [];
+    input.setHoldingRock(!!gameState.powers[localPlayer.id]?.holding);
     const localHand = input.update(dt, time);
     // Webcam players get their own strike radius / charge time (rules.powerSettings).
     localPlayer.inputMode = input.mode;
@@ -170,8 +183,10 @@ function init() {
     // 7. Draw.
     world.update(dt, time, handList);
     hands.update(handList, gameState.players, dt, time, gameState);
+    rocks.update(gameState, handList, localPlayer.id, gameState.players, dt, time, powers.handVelocity());
     effects.update(dt, time, gameState, handList);
-    ui.updateBeliefBars(gameState.players, CONFIG.belief.barScale);
+    ui.updateBeliefBars(gameState.players, CONFIG.belief.barScale, gameState);
+    if (started) ui.updateMiracles(gameState, localPlayer.id, shieldCooldownLeft(gameState, localPlayer.id));
     ui.updateTimer(gameState.round, gameState.phase);
     titan.update(dt, time);
     titan.render();

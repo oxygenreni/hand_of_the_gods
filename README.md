@@ -32,31 +32,31 @@ Press **M** at any time to switch modes. The current mode is shown in a corner l
 | Gesture | What it does |
 |---|---|
 | Move your hand | Moves the titan hand across the battlefield |
-| **Make a fist** over the rival city | Charge a strike |
-| **Open your fist quickly** | Release the strike |
-| **Open palm, held still** over your city | Nurture (rebuild) |
-| **Open palm, held still** over your shrine | Shield |
+| **Point** (index finger out) at the rival city | Charge a strike |
+| **Open your hand** once the orb is full | Release the strike |
+| **Make a fist over a rock**, swing, open | Pick it up and throw it (a fist never starts a strike) |
+| **Open palm, held still** over your shrine | Raise your shield for a moment |
+| Rest your hand over damage in your city | It rebuilds by itself (nurture) |
 | **C** | Show or hide the small webcam preview |
 | **M** / **H** | Switch to mouse / show help |
 
 Tips: good, even light on your hand works best. Keep your whole hand in view of the camera,
-and hold it about an arm's length away.
+and hold it about an arm's length away. Either hand works.
 
 ### Controls: mouse mode
 
 | Input | What it does |
 |---|---|
 | Move the mouse | Moves the titan hand |
-| **Hold left click** over the rival city | Charge a strike. Release to strike. |
-| **Hold right click** over your city | Nurture (rebuild) |
-| **Hold right click** over your shrine | Shield |
+| **Hold left click** over the rival city | Charge a strike. Release when full to strike. |
+| **Hold left click on a rock**, flick, let go | Pick it up and throw it |
+| **Right click** (or **SPACE**) | Raise your shield for a moment |
+| Rest the hand over damage in your city | It rebuilds by itself (nurture) |
 | Hold **E** / release **E** | Charge / strike (keyboard alternative) |
-| Hold **Q** | Nurture (keyboard alternative) |
-| Hold **SPACE** | Shield (keyboard alternative) |
 | **M** / **H** | Switch to webcam / show help |
 
-Even in mouse mode, the hand is fully animated: it curls into a fist as you charge, cups
-when nurturing, turns palm-down when shielding, and breathes when idle.
+Even in mouse mode, the hand is fully animated: it points as you charge, closes into a fist
+around a rock, turns palm-down when shielding, and breathes when idle.
 
 ---
 
@@ -65,44 +65,69 @@ when nurturing, turns palm-down when shielding, and breathes when idle.
 **Your city is the one nearest you** (the bottom of the screen). The rival's city is across
 the abyss. In single-player, the rival is **The Hollow God**, a computer-controlled god.
 
+### Winning
+- Rounds last **3 minutes**. The god with the **most worshippers** (living people in their
+  city) when time runs out wins.
+- Your worshippers die when buildings are ruined, and slowly return when you rebuild.
+
 ### Belief
+- Belief is your **power**, not your score. You spend it on miracles.
 - Every god starts each round with **100 belief**.
 - Belief flows in every second from your **standing buildings**, your **worshippers**, and your
   **shrine** (the shrine always gives a little, even if the city is in ruins).
-- Every power costs belief. If you can't pay, the power fails with a flash and a sound.
+- If you can't pay for a power, it fails with a flash and a sound. The small chips under the
+  timer show what you can afford right now.
 
-### The three powers
+### The powers
 
 **Strike** (the main attack)
-- Costs **40 belief**, paid when you start charging.
-- Charging takes about **2.5 seconds**. The orb in your hand grows, the sky darkens over the
-  target, and the defender hears a warning throb.
+- You need **40 belief** to start charging. It is paid when the strike is released.
+- Charging takes about **2.5 seconds**. The orb in your hand grows, a red ring on the ground
+  shows exactly where it will fall, the sky darkens over the target, and the defender hears a
+  warning throb.
 - Release when fully charged and a column of energy slams down. Buildings near the impact are
   **ruined**, ones a little further out are **damaged**, and worshippers are lost.
-- Release too early and the charge **fizzles**. The belief is still spent.
+- Release too early and the charge **fizzles**, costing a quarter of the price (10 belief).
 - You can't strike your own city.
 
-**Shield**
-- A dome in your color rises over your city.
-- It drains **6 belief per second** while up, and **25 more** each time it is hit.
-- A strike that hits a shield does no damage to the city. If you can't afford the hit, the
+**Shield** (a well-timed block)
+- A dome in your color rises over your city for **1.6 seconds**, then needs **4 seconds** to
+  gather strength again. Raising it costs **10 belief**.
+- An ordinary block stops the strike but costs **15 more belief**. If you can't afford it, the
   shield **shatters** and the strike gets through.
+- **Perfect block:** raise the shield within **half a second** before the strike lands. It
+  costs nothing extra, and a smaller strike is **hurled back** at the attacker's city.
+- So timing matters on both sides: an attacker can hold a full charge a little longer to make
+  the defender shield too early.
+
+**Rocks** (pick up and throw)
+- Rocks lie in the fields around each city. The one under your hand glows when you can grab it.
+- Close your fist over it (or hold left click) to pick it up. **Move your hand and let go**: the
+  rock flies off with your hand's speed and direction. A harder flick throws it further.
+- While you hold it, a ring on the ground shows where it would land (red = the rival's city).
+  Too weak and it falls into the abyss; too strong and it flies past.
+- In webcam mode a little **aim assist** helps: a throw that goes roughly toward the rival's
+  city, with roughly the right strength, is nudged toward a hit. (Mouse throws get none by
+  default; both can be changed under `rocks.aimAssist` in `js/config.js`.)
+- A rock ruins a few buildings where it lands (harder throws hit harder). A shield stops it.
+  Dropped on your own city, it crumbles harmlessly.
+- Rocks are free. A shattered rock grows back near its city a few seconds later.
 
 **Nurture**
-- Golden light falls from your palm, and damaged or ruined buildings beneath it rebuild.
-- Costs **2 belief per second**. Works on your own city only.
+- Rest your hand over damaged or ruined buildings in your own city: golden light falls from
+  your palm and they rebuild. No button needed.
+- Costs **2 belief per second**, and only while something is actually being rebuilt.
 
 ### Rounds
-- Rounds last **3 minutes**. Whoever has the **most belief** when time runs out wins.
 - After a short victory message, the world crumbles to ash and both cities regrow for the
   next round.
 - A city is never eliminated. If it is almost entirely ruined, its shrine slowly regrows it.
 
 ### The rival god
-The Hollow God strikes when it has enough belief, nurtures when it is damaged, and raises its
-shield when it sees a charge aimed at it. Its reactions are deliberately a little slow, so a
-quick, well-aimed strike can get through. Its difficulty (easy or normal) can be changed in
-`js/config.js`.
+The Hollow God strikes when it has enough belief, throws rocks, nurtures when it is damaged, and tries to
+time its shield against your strikes. It guesses when you will release, so holding a full
+charge a moment longer can bait it into shielding too early. Its difficulty (easy or normal)
+can be changed in `js/config.js`.
 
 ---
 

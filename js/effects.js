@@ -313,6 +313,21 @@ export class Effects {
     v.warnRing.position.set(city.centerX, CONFIG.world.plazaHeight + 0.1, city.centerZ);
     v.warnRing.visible = false;
 
+    // Aim marker while charging: a crimson ring on the ground showing
+    // exactly where (and how wide) the strike will fall, filling up as
+    // the charge grows.
+    v.aimRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.9, 1, 96),
+      new THREE.MeshBasicMaterial({ color: CRIMSON, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
+    );
+    v.aimRing.rotation.x = -Math.PI / 2;
+    v.aimFill = new THREE.Mesh(
+      new THREE.CircleGeometry(1, 64),
+      new THREE.MeshBasicMaterial({ color: CRIMSON, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
+    );
+    v.aimFill.rotation.x = -Math.PI / 2;
+    v.aimRing.visible = v.aimFill.visible = false;
+
     // Shield dome.
     v.domeUniforms = {
       uColor: { value: color.clone().multiplyScalar(1.6) },
@@ -348,7 +363,7 @@ export class Effects {
     v.lastOrb = new THREE.Vector3(city.centerX, CONFIG.hand.hoverHeight, city.centerZ);
     v.lastHand = new THREE.Vector3(city.centerX, CONFIG.hand.hoverHeight, city.centerZ);
 
-    for (const obj of [v.orb, v.orbLight, v.cloud, v.warnRing, v.dome, v.beam, v.nurtureLight]) this.scene.add(obj);
+    for (const obj of [v.orb, v.orbLight, v.cloud, v.warnRing, v.aimRing, v.aimFill, v.dome, v.beam, v.nurtureLight]) this.scene.add(obj);
     return v;
   }
 
@@ -360,7 +375,7 @@ export class Effects {
     temp.forEach((m) => this.scene.add(m));
     const shown = [];
     for (const v of this.perPlayer.values()) {
-      for (const obj of [v.orb, v.cloud, v.warnRing, v.dome, v.beam]) {
+      for (const obj of [v.orb, v.cloud, v.warnRing, v.aimRing, v.aimFill, v.dome, v.beam]) {
         if (!obj.visible) { obj.visible = true; shown.push(obj); }
       }
     }
@@ -472,7 +487,40 @@ export class Effects {
           this.audio.fizzle(v ? this._place(v.lastOrb.x, v.lastOrb.z, isLocal ? 1 : null) : undefined);
           break;
         case 'strike':
-          this._strike(r, state, v, isLocal);
+          // A strike thrown back by a perfect block lands a moment after the block.
+          if (r.reflected) this._later(CONFIG.effects.reflectDelay, () => this._strike(r, state, v, isLocal));
+          else this._strike(r, state, v, isLocal);
+          break;
+        case 'rockGrabbed': {
+          // Dust and grit shaken loose as the rock is torn from the ground.
+          const gy = Math.max(0, this.world.getGroundHeight(r.x, r.z));
+          this._burst(this._v.set(r.x, gy + 0.5, r.z), 40, DARK_SMOKE, 4, 1.4, this.dust, 1.8, -0.3);
+          // A ring of light where it was torn out, in the grabber's color.
+          const player = state.players.find((p) => p.id === r.playerId);
+          const ring = this._makeRing(player ? player.color : 0xffffff);
+          ring.position.set(r.x, gy + 0.2, r.z);
+          this._addTransient(ring, 0.45, (t) => {
+            ring.scale.setScalar(1 + t * 4);
+            ring.material.opacity = (1 - t) * 1.2;
+          });
+          this.audio.rockGrab(this._place(r.x, r.z, isLocal ? 1 : null));
+          break;
+        }
+        case 'rockThrown':
+          if (v) this.audio.rockThrow(this._place(v.lastHand.x, v.lastHand.z, isLocal ? 1 : null), r.speed);
+          break;
+        case 'rockImpact':
+          this._rockImpact(r);
+          break;
+        case 'rockLanded': {
+          const gy = Math.max(0, this.world.getGroundHeight(r.x, r.z));
+          this._burst(this._v.set(r.x, gy + 0.4, r.z), 30, DARK_SMOKE, 4, 1.6, this.dust, 1.8, -0.3);
+          this.audio.rockLand(this._place(r.x, r.z));
+          break;
+        }
+        case 'rockLost':
+          // Swallowed by the abyss: a few sparks rise from the glow.
+          this._burst(this._v.set(r.x, -2, r.z), 20, this._color.setRGB(3, 1, 0.3), 6, 1.2, this.glow, 0.4, -2);
           break;
         case 'shieldOn':
           this._shieldUp(r.playerId, state);
@@ -579,8 +627,11 @@ export class Effects {
     const groundY = Math.max(0, this.world.getGroundHeight(r.x, r.z));
 
     // The release: the charge sound stops with a crack from the striking hand.
-    this.audio.stopCharge(r.playerId);
-    if (v) this.audio.release(this._place(v.lastOrb.x, v.lastOrb.z, isLocal ? 1 : null));
+    // (A thrown-back strike comes from the shield, not from a hand.)
+    if (!r.reflected) {
+      this.audio.stopCharge(r.playerId);
+      if (v) this.audio.release(this._place(v.lastOrb.x, v.lastOrb.z, isLocal ? 1 : null));
+    }
 
     // 1. The energy column falls from the sky and slams into the ground.
     const column = this._makeColumn();
@@ -624,9 +675,10 @@ export class Effects {
     const defender = r.targetId ? this.perPlayer.get(r.targetId) : null;
     if (r.blocked && defender) {
       // The dome flares and cracks instead.
-      defender.domeUniforms.uFlare.value = 1;
-      defender.domeUniforms.uCrack.value = 1;
+      defender.domeUniforms.uFlare.value = r.perfect ? 2 : 1;
+      defender.domeUniforms.uCrack.value = r.perfect ? 0 : 1; // a perfect block leaves no cracks
       this._burst(this._v.set(r.x, CONFIG.world.cityRadius * 0.9, r.z), 80, WHITE_SPARK, 14, 1, this.glow, 0.5, 6);
+      if (r.perfect) this._burst(this._v.set(r.x, CONFIG.world.cityRadius * 0.9, r.z), 120, GOLD, 20, 1.3, this.glow, 0.6, 2);
     } else {
       if (r.shieldBroken && defender) {
         defender.domeUniforms.uCrack.value = 1;
@@ -673,6 +725,47 @@ export class Effects {
     this.audio.silence(fx.silenceSeconds);
   }
 
+  // A thrown rock comes down: a smaller cousin of the strike's impact.
+  _rockImpact(r) {
+    const groundY = Math.max(0, this.world.getGroundHeight(r.x, r.z));
+    const place = this._place(r.x, r.z);
+    const at = this._v.set(r.x, r.blocked ? r.y : groundY + 0.6, r.z);
+
+    if (r.blocked) {
+      // Bounces off the dome in a spray of sparks; the dome flares.
+      const defender = this.perPlayer.get(r.targetId);
+      if (defender) defender.domeUniforms.uFlare.value = Math.max(defender.domeUniforms.uFlare.value, 0.6);
+      this._burst(at, 50, WHITE_SPARK, 10, 0.8, this.glow, 0.4, 6);
+      this._burst(at, 20, DARK_SMOKE, 3, 1.2, this.dust, 1.4, 2);
+    } else {
+      // Rubble and dust (a puff if it fell harmlessly on your own city).
+      const count = r.harmless ? 30 : 90;
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const out = 2 + Math.random() * (r.harmless ? 3 : 7);
+        const shade = 0.15 + Math.random() * 0.15;
+        this.dust.spawn({
+          x: r.x, y: groundY + 0.5 + Math.random(), z: r.z,
+          vx: Math.cos(a) * out, vy: 1 + Math.random() * 4, vz: Math.sin(a) * out,
+          life: 1.8 + Math.random() * 1.8, size: 1.2 + Math.random(), endSize: 4 + Math.random() * 3,
+          alpha: 0.7, color: this._color.setRGB(shade * 1.1, shade, shade * 0.9), gravity: -0.3, drag: 1.4,
+        });
+      }
+      if (!r.harmless) {
+        // Stone chips fly out, and a small shockwave runs along the ground.
+        this._burst(at, 40, this._color.setRGB(0.35, 0.32, 0.3), 9, 1.1, this.dust, 0.5, 14);
+        const ring = this._makeRing(0xffb080);
+        ring.position.set(r.x, groundY + 0.3, r.z);
+        this._addTransient(ring, 0.7, (t) => {
+          ring.scale.setScalar(1 + t * r.radius * 3.5);
+          ring.material.opacity = (1 - t) * 1.1;
+        });
+        this.impactShake = Math.max(this.impactShake, CONFIG.effects.impactShake * 0.35 * (0.4 + 0.6 * place.near));
+      }
+    }
+    this.audio.rockImpact(place, { blocked: r.blocked, ruined: r.ruined.length, harmless: r.harmless });
+  }
+
   // ---------- Every frame ----------
 
   update(dt, time, state, hands) {
@@ -702,6 +795,16 @@ export class Effects {
         v.orbLight.position.copy(v.orb.position);
         v.orbLight.intensity = 260 * p;
         chargeShake = Math.max(chargeShake, fx.chargeShake * p);
+        // The aim marker on the ground below the hand.
+        const radius = powerSettings(player).strikeRadius;
+        const gy = Math.max(0, this.world.getGroundHeight(hand.worldX, hand.worldZ)) + 0.12;
+        v.aimRing.visible = v.aimFill.visible = true;
+        v.aimRing.position.set(hand.worldX, gy, hand.worldZ);
+        v.aimFill.position.set(hand.worldX, gy - 0.01, hand.worldZ);
+        v.aimRing.scale.setScalar(radius);
+        v.aimFill.scale.setScalar(radius * Math.max(0.05, p));
+        v.aimRing.material.opacity = full ? 0.6 + 0.3 * Math.sin(time * 14) : 0.45;
+        v.aimFill.material.opacity = full ? 0.28 : 0.12 + 0.1 * p;
         // Wind swirls inward toward the orb.
         const spawnCount = Math.ceil((2 + p * 6) * (dt * 60));
         const o = v.orb.position;
@@ -720,6 +823,7 @@ export class Effects {
       } else {
         v.orb.visible = false;
         v.orbLight.intensity = 0;
+        v.aimRing.visible = v.aimFill.visible = false;
       }
 
       // ----- Shield dome -----
