@@ -161,6 +161,48 @@ export const CONFIG = {
     shadowOpacity: 0.55,        // the soft dark blob under the hand
   },
 
+  // ---------- Webcam mode (hand tracking) ----------
+  webcam: {
+    // Where the hand-tracking program and its trained model are downloaded from.
+    wasmUrl: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',
+    modelUrl: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+    videoWidth: 640,            // camera resolution asked for (smaller = faster)
+    videoHeight: 480,
+    minDetectionConfidence: 0.5, // how sure the tracker must be that it sees a hand
+    minTrackingConfidence: 0.5,
+
+    // SMOOTHING (higher = snappier but more jitter, lower = smoother but laggier)
+    landmarkSmoothing: 14,      // the finger shapes
+    positionSmoothing: 9,       // the hand's position on the battlefield
+
+    // AIMING: your palm's spot in the camera picture acts like a mouse cursor.
+    pointerCenter: [0.5, 0.5],  // camera-picture point that aims at the screen center
+    pointerGain: 1.4,           // >1 = small hand moves reach the screen edges
+    depthScale: 1.0,            // how strongly finger curl (camera depth) shows
+
+    // GESTURES. "Openness" compares each fingertip's distance from the wrist
+    // with its knuckle's distance from the wrist (averaged over 4 fingers).
+    fistRatio: 1.15,            // tips this close to the wrist = openness 0 (fist)
+    openRatio: 1.8,             // tips this far from the wrist = openness 1 (open)
+    // Two thresholds each, so the gesture doesn't flicker at the border.
+    fistEnter: 0.25,            // openness below this → fist
+    fistExit: 0.42,             // ...and it stays a fist until above this
+    openEnter: 0.72,            // openness above this → open palm
+    openExit: 0.58,             // ...and it stays open until below this
+
+    // OPEN PALM HELD STILL → nurture / shield
+    stillSpeed: 5,              // hand counts as "still" below this speed
+    stillTime: 0.35,            // seconds the open palm must be still
+    moveBreakSpeed: 18,         // moving faster than this ends nurture / shield
+
+    // TRACKING LOST
+    lostGraceSeconds: 0.3,      // brief dropouts (motion blur) are ignored
+    lostMessageSeconds: 1.5,    // after this long, tell the player
+    poseFadeSpeed: 3,           // how quickly a lost hand relaxes to open
+
+    previewOnStart: true,       // show the small camera preview at first (C toggles)
+  },
+
   // ---------- Camera ----------
   camera: {
     fov: 45,

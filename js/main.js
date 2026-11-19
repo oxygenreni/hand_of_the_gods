@@ -26,6 +26,12 @@ import { SoundEngine } from './audio.js';
 import { AIGod } from './aiGod.js';
 import { RoundManager } from './round.js';
 
+// The first hint after entering, for each input mode.
+const INTRO_MESSAGES = {
+  mouse: 'Hold left click over the rival city to charge a strike. Press H for help.',
+  webcam: 'Make a fist over the rival city to charge, then open it fast to strike. Press H for help.',
+};
+
 // Friendly messages for powers that fail.
 const FAIL_MESSAGES = {
   noBelief: 'Your worshippers have no more belief to give.',
@@ -84,15 +90,20 @@ function init() {
     localPlayer.inputMode = input.mode;
     ui.hideStartScreen();
     started = true;
-    setTimeout(() => ui.showMessage('Hold left click over the rival city to charge a strike. Press H for help.', 5), 600);
+    // If the webcam failed, let its message be read first.
+    const delay = input.fellBack ? 5500 : 600;
+    setTimeout(() => ui.showMessage(INTRO_MESSAGES[input.mode], 5), delay);
   });
 
   // ---------- Global keys ----------
   window.addEventListener('keydown', (e) => {
     if (!started || e.repeat) return;
     if (e.code === 'KeyH') ui.toggleHelp();
-    if (e.code === 'KeyM') {
-      input.toggleMode().then(() => { localPlayer.inputMode = input.mode; });
+    if (e.code === 'KeyC') input.togglePreview();
+    if (e.code === 'KeyM' && !input.switching) {
+      input.toggleMode().then(() => {
+        if (!input.fellBack) ui.showMessage(INTRO_MESSAGES[input.mode], 4);
+      });
     }
   });
 
@@ -133,6 +144,8 @@ function init() {
     // 1–2. Input → hand data → power events.
     const handList = [];
     const localHand = input.update(dt, time);
+    // Webcam players get their own strike radius / charge time (rules.powerSettings).
+    localPlayer.inputMode = input.mode;
     if (localHand) {
       handList.push(localHand);
       const { events, hints } = powers.update(localHand, input.getIntent(), gameState);

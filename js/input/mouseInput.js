@@ -13,9 +13,9 @@
 // powers.js turns these intents into power events.
 // =============================================================
 
-import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { blendPoses, stepPoseWeights, gestureFromWeights } from './handPoses.js';
+import { BattlefieldPointer } from './battlefieldPointer.js';
 
 export class MouseInput {
   constructor({ canvas, camera, playerId, world }) {
@@ -38,9 +38,7 @@ export class MouseInput {
     this.targetZ = home.z;
 
     this.poseWeights = { open: 1 };
-    this.raycaster = new THREE.Raycaster();
-    this.hoverPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -CONFIG.hand.hoverHeight);
-    this._hit = new THREE.Vector3();
+    this.aim = new BattlefieldPointer(camera, world);
 
     // Event handlers (kept as properties so they can be removed again).
     this._onMove = (e) => {
@@ -98,6 +96,14 @@ export class MouseInput {
     this.keys.space = this.keys.q = this.keys.e = false;
   }
 
+  // Puts the hand at a spot (used when switching from the webcam, so
+  // the hand doesn't jump). It stays there until the mouse moves.
+  setPosition(x, z) {
+    this.worldX = this.targetX = x;
+    this.worldZ = this.targetZ = z;
+    this.pointer = null;
+  }
+
   // What the player is currently trying to do (read by powers.js in Stage 2).
   getIntent() {
     return {
@@ -120,14 +126,10 @@ export class MouseInput {
 
     // 1. Where is the mouse pointing? Find the spot on the hover plane under it.
     if (this.pointer) {
-      this.raycaster.setFromCamera(this.pointer, this.camera);
-      if (this.raycaster.ray.intersectPlane(this.hoverPlane, this._hit)) {
-        // Keep the hand within reach of the battlefield.
-        const maxR = this.world.getReachRadius();
-        const r = Math.hypot(this._hit.x, this._hit.z);
-        const s = r > maxR ? maxR / r : 1;
-        this.targetX = this._hit.x * s;
-        this.targetZ = this._hit.z * s;
+      const spot = this.aim.toWorld(this.pointer.x, this.pointer.y);
+      if (spot) {
+        this.targetX = spot.x;
+        this.targetZ = spot.z;
       }
     }
     // 2. Glide toward it. A colossal hand has weight.

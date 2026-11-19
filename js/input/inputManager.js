@@ -2,30 +2,64 @@
 // inputManager.js — chooses between webcam and mouse, switches
 // between them (M key), and hands the rest of the game ONE common
 // hand-data format no matter which is active.
+//
+// If the webcam can't be used (refused, missing, tracker failed to
+// load, or unplugged mid-game) it shows a clear message and switches
+// to the mouse automatically.
 // =============================================================
 
 import { MouseInput } from './mouseInput.js';
+import { WebcamInput } from './webcamInput.js';
 
 export class InputManager {
   constructor({ canvas, camera, playerId, world, ui }) {
     this.ui = ui;
-    this.mode = null; // "mouse" | "webcam"
+    this.mode = null;      // "mouse" | "webcam"
+    this.switching = false; // true while the webcam is starting up
+    this.fellBack = false;  // true if the last webcam attempt failed
+    this.lastHand = null;
     this.mouse = new MouseInput({ canvas, camera, playerId, world });
-    this.webcam = null; // arrives in Stage 4
+    this.webcam = new WebcamInput({ camera, playerId, world, ui });
   }
 
-  // Starts the requested mode. Falls back to the mouse if the webcam
-  // can't be used, with a clear message.
+  // Starts the requested mode. Returns the mode actually in use.
   async start(requestedMode) {
+    if (this.switching) return this.mode;
+    this.fellBack = false;
     if (requestedMode === 'webcam') {
-      // Webcam tracking is built in Stage 4. Until then, fall back gracefully.
-      this.ui.showMessage('The webcam awakens in a later stage — entering with the mouse.', 4);
-      return this._useMouse();
+      this.switching = true;
+      try {
+        return await this._useWebcam();
+      } finally {
+        this.switching = false;
+      }
     }
     return this._useMouse();
   }
 
+  async _useWebcam() {
+    // Start the hand where it is now, so it doesn't jump.
+    if (this.lastHand) this.webcam.setPosition(this.lastHand.worldX, this.lastHand.worldZ);
+    try {
+      // The mouse keeps working while the camera and tracker load.
+      await this.webcam.enable((text) => this.ui.showStatus(text));
+    } catch (error) {
+      console.warn('Webcam mode unavailable:', error.cause || error);
+      this.fellBack = true;
+      this.ui.showMessage(`${error.friendly || 'The webcam could not start.'} Entering with the mouse.`, 5);
+      return this._useMouse();
+    }
+    this.mouse.disable();
+    this.mode = 'webcam';
+    this.ui.setModeLabel(this.mode);
+    return this.mode;
+  }
+
   _useMouse() {
+    if (this.webcam.enabled) {
+      this.webcam.disable();
+      if (this.lastHand) this.mouse.setPosition(this.lastHand.worldX, this.lastHand.worldZ);
+    }
     this.mode = 'mouse';
     this.mouse.enable();
     this.ui.setModeLabel(this.mode);
@@ -38,16 +72,34 @@ export class InputManager {
     return this.start('mouse');
   }
 
-  // What the player is trying to do (charge / shield / nurture).
+  // Pressed C: show / hide the webcam preview (webcam mode only).
+  togglePreview() {
+    if (this.mode !== 'webcam') {
+      this.ui.showMessage('The camera preview is only for webcam mode (press M).', 2.5);
+      return;
+    }
+    this.webcam.togglePreview();
+  }
+
+  // What the player is trying to do (charge / shield / nurture / palm).
   getIntent() {
-    return this.mode === 'mouse'
-      ? this.mouse.getIntent()
-      : { charge: false, shield: false, nurture: false, palm: false };
+    if (this.mode === 'mouse') return this.mouse.getIntent();
+    if (this.mode === 'webcam') return this.webcam.getIntent();
+    return { charge: false, shield: false, nurture: false, palm: false };
   }
 
   // Returns this frame's hand data, or null before the game has started.
   update(dt, time) {
-    if (this.mode === 'mouse') return this.mouse.update(dt, time);
-    return null;
+    // The camera stopped mid-game (unplugged, or taken by another app).
+    if (this.mode === 'webcam' && this.webcam.cameraEnded) {
+      this.ui.showMessage('The camera went dark. Entering with the mouse.', 4);
+      this.fellBack = true;
+      this._useMouse();
+    }
+    let hand = null;
+    if (this.mode === 'mouse') hand = this.mouse.update(dt, time);
+    else if (this.mode === 'webcam') hand = this.webcam.update(dt, time);
+    if (hand) this.lastHand = hand;
+    return hand;
   }
 }

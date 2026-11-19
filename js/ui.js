@@ -1,7 +1,7 @@
 // =============================================================
 // ui.js — everything drawn in HTML on top of the 3D world:
 // the start screen, the input-mode label, messages, and the help
-// overlay. (Belief bars and the round timer arrive in Stages 2–3.)
+// overlay, belief bars, round timer and victory message.
 // =============================================================
 
 const HELP = {
@@ -47,6 +47,16 @@ export class UI {
         callback(button.dataset.mode);
       });
     });
+  }
+
+  // Progress text while something loads (e.g. the webcam): on the start
+  // screen if it's still showing, otherwise as an in-game message.
+  showStatus(text) {
+    if (!this.startScreen.classList.contains('hidden')) {
+      this.startScreen.querySelector('.hint').textContent = text;
+    } else {
+      this.showMessage(text, 10);
+    }
   }
 
   hideStartScreen() {

@@ -119,6 +119,31 @@ h1 {
 #mode-label { left: 16px; }
 #help-hint { right: 16px; }
 
+/* Small mirrored webcam preview, bottom-right above the help hint. */
+#webcam-preview {
+  position: absolute;
+  right: 16px;
+  bottom: 56px;
+  width: min(220px, 40vw);
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--line);
+  background: #000;
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  transition: opacity 0.3s;
+}
+#webcam-preview video,
+#webcam-preview canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#webcam-preview video { transform: scaleX(-1); opacity: 0.7; } /* mirrored, like a mirror */
+/* The canvas draws already-mirrored points, so it is not flipped. */
+#webcam-preview.preview-off { opacity: 0; } /* not display:none, so the video keeps playing */
+
 /* Belief bars along the top. */
 #top-bar {
   position: absolute;
