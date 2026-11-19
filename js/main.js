@@ -1,0 +1,168 @@
+// =============================================================
+// main.js — starts the game and runs the animation loop.
+//
+// Each frame:
+//   1. read input             → hand data + intent
+//   2. powers.js              → power EVENTS
+//   3. rules.applyEvent/tick  → change the game state, return RESULTS
+//   4. the AI god does the same (its own hand + events)
+//   5. rules.tick + round.update → time passes, rounds end and restart
+//   6. effects, audio, UI, world react to the results
+//   7. everything is drawn by READING the game state
+// =============================================================
+
+import * as THREE from 'three';
+import { CONFIG } from './config.js';
+import { TitanScene } from './scene.js';
+import { World } from './world.js';
+import { TitanHandRenderer } from './titanHand.js';
+import { InputManager } from './input/inputManager.js';
+import { UI } from './ui.js';
+import { createSinglePlayerState, getLocalPlayer } from './gameState.js';
+import { applyEvent, tick } from './rules.js';
+import { Powers } from './powers.js';
+import { Effects } from './effects.js';
+import { SoundEngine } from './audio.js';
+import { AIGod } from './aiGod.js';
+import { RoundManager } from './round.js';
+
+// Friendly messages for powers that fail.
+const FAIL_MESSAGES = {
+  noBelief: 'Your worshippers have no more belief to give.',
+  ownCity: 'You cannot strike your own city.',
+};
+
+function init() {
+  const ui = new UI();
+
+  // ---------- 3D scene ----------
+  let titan;
+  try {
+    titan = new TitanScene(document.getElementById('app'));
+  } catch (error) {
+    ui.showFatal('Your browser could not start WebGL, which this game needs. Try an up-to-date Chrome, Edge or Firefox.');
+    console.warn(error);
+    return;
+  }
+
+  // ---------- Game state + world ----------
+  const gameState = createSinglePlayerState();
+  const localPlayer = getLocalPlayer(gameState);
+  const world = new World(titan.scene, gameState);
+  titan.setCameraFacing(world.getCityAngle(localPlayer.id));
+
+  const audio = new SoundEngine();
+  const effects = new Effects(titan, world, audio);
+  effects.reset(gameState);
+  const hands = new TitanHandRenderer(titan.scene, world);
+  const powers = new Powers(localPlayer.id);
+  const input = new InputManager({
+    canvas: titan.canvas,
+    camera: titan.camera,
+    playerId: localPlayer.id,
+    world,
+    ui,
+  });
+  ui.buildBeliefBars(gameState.players, localPlayer.id);
+
+  // The AI god only exists when there is exactly one human player.
+  const humans = gameState.players.filter((p) => !p.isAI);
+  const aiPlayer = gameState.players.find((p) => p.isAI);
+  const ai = humans.length === 1 && aiPlayer ? new AIGod(aiPlayer.id) : null;
+  if (ai) ai.reset(gameState);
+
+  const rounds = new RoundManager(gameState);
+
+  // No browser right-click menu on the game canvas.
+  titan.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // ---------- Start screen ----------
+  let started = false;
+  ui.onChooseMode(async (mode) => {
+    audio.start(); // sound may only start after a click
+    await input.start(mode);
+    localPlayer.inputMode = input.mode;
+    ui.hideStartScreen();
+    started = true;
+    setTimeout(() => ui.showMessage('Hold left click over the rival city to charge a strike. Press H for help.', 5), 600);
+  });
+
+  // ---------- Global keys ----------
+  window.addEventListener('keydown', (e) => {
+    if (!started || e.repeat) return;
+    if (e.code === 'KeyH') ui.toggleHelp();
+    if (e.code === 'KeyM') {
+      input.toggleMode().then(() => { localPlayer.inputMode = input.mode; });
+    }
+  });
+
+  // Applies one batch of rule results to everything that reacts to them.
+  function react(results) {
+    if (!results.length) return;
+    effects.handleResults(results, gameState, localPlayer.id);
+    world.handleResults(results);
+    for (const r of results) {
+      if (r.type === 'powerFailed') {
+        ui.flashBar(r.playerId);
+        if (r.playerId === localPlayer.id) ui.showMessage(FAIL_MESSAGES[r.reason] || 'The power fails.', 2.5);
+      }
+      if (r.type === 'roundEnd') ui.showVictory(r, localPlayer.id);
+      if (r.type === 'newRound') startNewWorld();
+      if (r.type === 'roundStart') ui.showMessage(`Round ${r.number}. A new age begins.`, 3);
+    }
+  }
+
+  // The old world has crumbled: build the new layout (it grows from rubble).
+  function startNewWorld() {
+    world.build(gameState);
+    effects.reset(gameState);
+    titan.setCameraFacing(world.getCityAngle(localPlayer.id));
+    ui.buildBeliefBars(gameState.players, localPlayer.id);
+    ui.hideVictory();
+    powers.reset();
+    if (ai) ai.reset(gameState);
+  }
+
+  // ---------- Animation loop ----------
+  const clock = new THREE.Clock();
+  titan.renderer.setAnimationLoop(() => {
+    // Cap the time step so a hiccup (or a background tab) can't cause a jump.
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const time = clock.elapsedTime;
+
+    // 1–2. Input → hand data → power events.
+    const handList = [];
+    const localHand = input.update(dt, time);
+    if (localHand) {
+      handList.push(localHand);
+      const { events, hints } = powers.update(localHand, input.getIntent(), gameState);
+      // 3. Rules decide what actually happens.
+      for (const event of events) react(applyEvent(gameState, event));
+      for (const hint of hints) ui.showMessage(hint, 2.5);
+    }
+    // 4. The AI god thinks, moves its hand and uses its powers.
+    if (ai && started) {
+      const { hand, events } = ai.update(dt, time, gameState);
+      handList.push(hand);
+      for (const event of events) react(applyEvent(gameState, event));
+    }
+
+    // 5. Time passes: belief flows, shields drain, buildings rebuild,
+    //    and the round clock runs.
+    if (started) {
+      react(tick(gameState, dt));
+      react(rounds.update(gameState, dt));
+    }
+
+    // 7. Draw.
+    world.update(dt, time, handList);
+    hands.update(handList, gameState.players, dt, time);
+    effects.update(dt, time, gameState, handList);
+    ui.updateBeliefBars(gameState.players, CONFIG.belief.barScale);
+    ui.updateTimer(gameState.round, gameState.phase);
+    titan.update(dt, time);
+    titan.render();
+  });
+}
+
+init();

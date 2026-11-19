@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hand of the Titan</title>
+  <meta name="description" content="A browser god game: your hand becomes a colossal hand over your city." />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;800&family=Cormorant+Garamond:ital,wght@0,400;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+
+  <!-- Libraries come from a CDN. No build step needed. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+      "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!-- The 3D canvas goes in here. -->
+  <div id="app"></div>
+  <div id="vignette"></div>
+
+  <!-- Start screen -->
+  <div id="start-screen">
+    <div class="start-inner">
+      <p class="eyebrow">a god game for the browser</p>
+      <h1>Hand of the Titan</h1>
+      <p class="tagline">Your worshippers wait below. Your rivals wait across the abyss.</p>
+      <div class="buttons">
+        <button data-mode="webcam">Enter with your hand</button>
+        <button data-mode="mouse">Enter with the mouse</button>
+      </div>
+      <p class="hint">Click to begin. Your browser needs a click before the camera and sound can wake.</p>
+    </div>
+  </div>
+
+  <!-- In-game HUD -->
+  <div id="flash"></div>
+  <div id="hud" class="hidden">
+    <div id="top-bar">
+      <div id="belief-bars"></div>
+      <div id="round-timer"></div>
+    </div>
+    <div id="mode-label"></div>
+    <div id="help-hint">H — help</div>
+  </div>
+  <div id="message"></div>
+
+  <!-- Ceremonial end-of-round message -->
+  <div id="victory" class="hidden">
+    <p class="victory-eyebrow" id="victory-eyebrow"></p>
+    <h2 id="victory-title"></h2>
+    <p id="victory-scores"></p>
+  </div>
+
+  <!-- Help overlay (H) -->
+  <div id="help-overlay" class="hidden">
+    <div class="help-panel">
+      <h2 id="help-title">Controls</h2>
+      <div id="help-list"></div>
+      <p class="help-foot">Press H to close</p>
+    </div>
+  </div>
+
+  <!-- Only shown if the game can't run at all. -->
+  <div id="fatal" class="hidden"></div>
+  <noscript><div id="fatal-noscript">Hand of the Titan needs JavaScript turned on.</div></noscript>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# Editor / OS clutter
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Phase 2 server dependencies (installed with npm, never committed)
+node_modules/
+.env

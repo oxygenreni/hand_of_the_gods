@@ -1,0 +1,305 @@
+/* =============================================================
+   style.css — the HTML layer on top of the 3D world.
+   ============================================================= */
+
+:root {
+  --ink: #e9dccb;
+  --ink-dim: #a8957f;
+  --ember: #ff8a3d;
+  --panel: rgba(12, 8, 7, 0.78);
+  --line: rgba(233, 220, 203, 0.25);
+  --title-font: 'Cinzel', 'Trajan Pro', Georgia, serif;
+  --body-font: 'Cormorant Garamond', Georgia, serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0b0706;
+  color: var(--ink);
+  font-family: var(--body-font);
+}
+
+#app, #app canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+canvas.hide-cursor { cursor: none; }
+
+/* Darkened corners for a heavy, painterly frame. */
+#vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+.hidden { display: none !important; }
+
+/* ---------- Start screen ---------- */
+#start-screen {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: radial-gradient(ellipse at 50% 40%, rgba(20, 10, 8, 0.35), rgba(5, 3, 3, 0.85));
+  transition: opacity 0.8s ease;
+  z-index: 10;
+}
+.start-inner { text-align: center; max-width: 760px; }
+.eyebrow {
+  font-family: var(--title-font);
+  letter-spacing: 0.4em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  color: var(--ink-dim);
+  margin: 0 0 0.6rem;
+}
+h1 {
+  font-family: var(--title-font);
+  font-weight: 800;
+  font-size: clamp(2.2rem, 7vw, 5rem);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin: 0;
+  color: #f4e7d4;
+  text-shadow: 0 0 30px rgba(255, 120, 50, 0.35), 0 2px 0 #000;
+}
+.tagline {
+  font-style: italic;
+  font-size: clamp(1.05rem, 2.4vw, 1.4rem);
+  color: var(--ink-dim);
+  margin: 0.8rem 0 2.2rem;
+}
+.buttons { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+.buttons button {
+  font-family: var(--title-font);
+  font-size: 0.95rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: rgba(20, 12, 10, 0.6);
+  border: 1px solid var(--line);
+  padding: 16px 26px;
+  cursor: pointer;
+  transition: border-color 0.25s, box-shadow 0.25s, color 0.25s, transform 0.25s;
+}
+.buttons button:hover:not(:disabled),
+.buttons button:focus-visible {
+  border-color: var(--ember);
+  color: #fff3e4;
+  box-shadow: 0 0 24px rgba(255, 120, 50, 0.35), inset 0 0 18px rgba(255, 120, 50, 0.12);
+  transform: translateY(-1px);
+  outline: none;
+}
+.buttons button:disabled { opacity: 0.5; cursor: default; }
+.hint { margin-top: 1.8rem; font-size: 1rem; color: var(--ink-dim); }
+
+/* ---------- HUD ---------- */
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+#mode-label, #help-hint {
+  position: absolute;
+  bottom: 16px;
+  font-family: var(--title-font);
+  font-size: 0.72rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  background: rgba(10, 6, 5, 0.5);
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+}
+#mode-label { left: 16px; }
+#help-hint { right: 16px; }
+
+/* Belief bars along the top. */
+#top-bar {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+#belief-bars {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+#round-timer {
+  font-family: var(--title-font);
+  font-size: 0.8rem;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-shadow: 0 0 12px rgba(0, 0, 0, 0.9);
+  font-variant-numeric: tabular-nums;
+}
+#round-timer.urgent { color: #ff6a4a; animation: urgent-pulse 1s ease-in-out infinite; }
+@keyframes urgent-pulse { 50% { opacity: 0.5; } }
+
+/* Ceremonial end-of-round message. */
+#victory {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 7;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.55), transparent 70%);
+  animation: victory-in 1.6s ease both;
+}
+#victory.leaving { animation: victory-out 1.2s ease both; }
+#victory h2 {
+  font-family: var(--title-font);
+  font-weight: 800;
+  font-size: clamp(2rem, 6vw, 4.2rem);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  margin: 0.2em 0;
+  color: #f8ead6;
+  text-shadow: 0 0 40px rgba(255, 140, 60, 0.55), 0 2px 0 #000;
+}
+.victory-eyebrow, #victory-scores {
+  font-style: italic;
+  font-size: clamp(1rem, 2.2vw, 1.35rem);
+  color: var(--ink-dim);
+  margin: 0;
+}
+#victory-scores { font-style: normal; font-family: var(--title-font); font-size: 0.85rem; letter-spacing: 0.15em; margin-top: 1rem; }
+@keyframes victory-in {
+  from { opacity: 0; letter-spacing: 0.4em; }
+  to { opacity: 1; }
+}
+@keyframes victory-out { to { opacity: 0; transform: scale(1.04); } }
+.belief {
+  width: min(280px, calc(50% - 8px));
+  background: rgba(10, 6, 5, 0.55);
+  border: 1px solid var(--line);
+  padding: 8px 10px 10px;
+}
+.belief-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--title-font);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.belief-name { color: var(--player-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.belief-value { color: #f4e7d4; font-variant-numeric: tabular-nums; }
+.belief-track { height: 6px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.belief-fill {
+  height: 100%;
+  width: 0;
+  background: var(--player-color);
+  box-shadow: 0 0 10px var(--player-color);
+  transition: width 0.25s linear;
+}
+.belief.failed { animation: belief-fail 0.5s ease; }
+@keyframes belief-fail {
+  0%, 100% { transform: translateX(0); border-color: var(--line); }
+  20% { transform: translateX(-5px); border-color: #ff3b2f; }
+  40% { transform: translateX(5px); border-color: #ff3b2f; }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+
+/* White flash at the moment of impact (opacity set from effects.js). */
+#flash {
+  position: fixed;
+  inset: 0;
+  background: #fff4e6;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+#message {
+  position: fixed;
+  top: max(120px, 15%); /* below the belief bars and timer */
+  left: 50%;
+  transform: translate(-50%, -8px);
+  max-width: calc(100% - 32px);
+  text-align: center;
+  font-family: var(--title-font);
+  letter-spacing: 0.12em;
+  font-size: clamp(0.9rem, 2vw, 1.15rem);
+  color: #f4e7d4;
+  text-shadow: 0 0 18px rgba(0, 0, 0, 0.9);
+  opacity: 0;
+  transition: opacity 0.6s, transform 0.6s;
+  pointer-events: none;
+  z-index: 6;
+}
+#message.visible { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- Help overlay ---------- */
+#help-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 8;
+  pointer-events: none;
+}
+.help-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 24px 28px;
+  width: min(520px, 100%);
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.6);
+}
+.help-panel h2 {
+  font-family: var(--title-font);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  font-size: 1rem;
+  margin: 0 0 16px;
+  color: var(--ember);
+}
+.help-row {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(233, 220, 203, 0.08);
+  font-size: 1.05rem;
+}
+.help-key { font-family: var(--title-font); font-size: 0.8rem; letter-spacing: 0.08em; color: #f4e7d4; padding-top: 2px; }
+.help-foot { margin: 14px 0 0; color: var(--ink-dim); font-size: 0.95rem; }
+@media (max-width: 480px) {
+  .help-row { grid-template-columns: 1fr; gap: 2px; }
+}
+
+/* ---------- Fatal error ---------- */
+#fatal, #fatal-noscript {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  font-size: 1.3rem;
+  background: #0b0706;
+  z-index: 20;
+}
