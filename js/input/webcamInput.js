@@ -17,13 +17,18 @@
 //
 // Gestures → powers:
 //   Point (index finger out) → charge a strike · open your hand → release it
+//   Two fingers (index+middle) → summon a Comet Storm · open your hand → unleash it
 //   Fist                     → grab a rock     · open your hand → throw it
 //   Open palm, held still    → palm (shield over your shrine)
 // Once a point or a fist starts an action, it lasts until the hand OPENS,
 // so the fingers can wobble in between without cancelling anything.
+//
+// For tuning there is also a GESTURE RECORDER: G shows the live numbers on
+// the preview, and keys 1–6 record a gesture for a couple of seconds and
+// download it as a small file of hand coordinates (never any video).
 // =============================================================
 
-import { CONFIG } from '../config.js';
+import { CONFIG, cityOuterRadius } from '../config.js';
 import { POSES, LANDMARK_SCALE } from './handPoses.js';
 import { BattlefieldPointer } from './battlefieldPointer.js';
 
@@ -40,6 +45,7 @@ const PREVIEW_LINKS = [
 ];
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const round4 = (v) => Math.round(v * 10000) / 10000;
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 // ---------- Loading the hand tracker (once, shared) ----------
@@ -133,7 +139,7 @@ export class WebcamInput {
     this.rawFingers = [2, 2, 2, 2]; // per-finger straightness (index..pinky)
     this.fingers = [2, 2, 2, 2];    // ...smoothed
     this.gesture = 'open';
-    this.action = null;             // 'strike' | 'grab' | null (see update)
+    this.action = null;             // 'strike' | 'grab' | 'storm' | null (see update)
     // Which hand the camera sees. The 3D hand is a right hand; a left hand
     // is mirrored into a right-hand shape here, and titanHand.js flips the
     // drawing back, so it shows as a left hand without turning upside down.
@@ -208,6 +214,64 @@ export class WebcamInput {
   }
 
   // C key: show / hide the little camera preview. Returns whether it's shown.
+  // ---------- Gesture recorder ----------
+
+  toggleGestureNumbers() {
+    this.showNumbers = !this.showNumbers;
+    if (this.showNumbers && !this.previewOn) this.togglePreview(); // the numbers live on the preview
+  }
+
+  // Records the tracker's raw points for a few seconds, then downloads them.
+  recordGesture(label) {
+    if (this.recording) return;
+    const seconds = CONFIG.webcam.recordSeconds;
+    this.recording = { label, started: performance.now(), frames: [] };
+    this.ui.showMessage(`Recording "${label}" for ${seconds} seconds… hold the gesture.`, seconds + 0.5);
+  }
+
+  _recordFrame(hand) {
+    const rec = this.recording;
+    if (!rec) return;
+    rec.frames.push({
+      t: Math.round(performance.now() - rec.started),
+      // The tracker's own numbers (0..1 across the picture, not mirrored).
+      landmarks: hand.map((p) => [round4(p.x), round4(p.y), round4(p.z)]),
+      // ...and what the game made of them.
+      fingers: this.rawFingers.map(round4),
+      openness: round4(this.rawOpenness),
+      gesture: this.gesture,
+      handedness: this.handedness,
+    });
+  }
+
+  _finishRecording() {
+    const rec = this.recording;
+    if (!rec || performance.now() - rec.started < CONFIG.webcam.recordSeconds * 1000) return;
+    this.recording = null;
+    if (!rec.frames.length) {
+      this.ui.showMessage('No hand was seen, so nothing was saved. Try again.', 3);
+      return;
+    }
+    const data = {
+      label: rec.label,
+      recordedAt: new Date().toISOString(),
+      video: { width: this.video.videoWidth, height: this.video.videoHeight },
+      thresholds: {
+        fistRatio: CONFIG.webcam.fistRatio, openRatio: CONFIG.webcam.openRatio,
+        pointIndexEnter: CONFIG.webcam.pointIndexEnter, pointOthersEnter: CONFIG.webcam.pointOthersEnter,
+      },
+      frames: rec.frames,
+    };
+    const name = `gesture-${rec.label}-${Date.now()}.json`;
+    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    this.ui.showMessage(`Saved ${name} (${rec.frames.length} frames). Put it in the gesture_samples folder.`, 4);
+  }
+
   togglePreview() {
     this.previewOn = !this.previewOn;
     this._applyPreview();
@@ -230,6 +294,7 @@ export class WebcamInput {
     return {
       strike: on && this.action === 'strike', // started by pointing
       grab: on && this.action === 'grab',     // started by a fist
+      storm: on && this.action === 'storm',   // started by two fingers
       shield: false,
       // Open palm held still: shield over your shrine, nurture elsewhere in
       // your city. Only over your own city: an open hand resting over a
@@ -242,7 +307,7 @@ export class WebcamInput {
 
   _overOwnCity() {
     const home = this.world.getCityCenter(this.playerId);
-    return Math.hypot(this.worldX - home.x, this.worldZ - home.z) < CONFIG.world.cityRadius + 1;
+    return Math.hypot(this.worldX - home.x, this.worldZ - home.z) < cityOuterRadius() + 1;
   }
 
   // ---------- Reading the camera ----------
@@ -268,6 +333,7 @@ export class WebcamInput {
     this.lastSeen = performance.now();
     this.everSeen = true;
     this._readHand(hand, v.videoWidth / v.videoHeight);
+    this._recordFrame(hand);
   }
 
   // Left or right hand? Going from the wrist, the index knuckle and the
@@ -347,11 +413,23 @@ export class WebcamInput {
     return index >= c.pointIndexEnter && rest <= c.pointOthersEnter;
   }
 
-  // Point / fist / cupped / open, with two thresholds each so it doesn't flicker.
+  // Two fingers: index AND middle straight, ring and pinky curled.
+  // (Uses the same thresholds as pointing.)
+  _isTwoFingers() {
+    const c = CONFIG.webcam;
+    const [index, middle, ring, pinky] = this.fingers;
+    const held = this.gesture === 'two';
+    const straight = held ? c.pointIndexExit : c.pointIndexEnter;
+    const curled = held ? c.pointOthersExit : c.pointOthersEnter;
+    return index >= straight && middle >= straight && (ring + pinky) / 2 <= curled;
+  }
+
+  // Two / point / fist / cupped / open, with two thresholds each so it doesn't flicker.
   _nextGesture(o) {
     const c = CONFIG.webcam;
+    if (this._isTwoFingers()) return 'two';
     if (this._isPointing()) return 'point';
-    if (this.gesture === 'point') return o <= c.fistEnter ? 'fist' : o >= c.openEnter ? 'open' : 'cupped';
+    if (this.gesture === 'point' || this.gesture === 'two') return o <= c.fistEnter ? 'fist' : o >= c.openEnter ? 'open' : 'cupped';
     if (this.gesture === 'fist') {
       if (o <= c.fistExit) return 'fist';
       return o >= c.openEnter ? 'open' : 'cupped';
@@ -408,6 +486,7 @@ export class WebcamInput {
     // until the hand opens (that's the release / the throw).
     if (this.action === null) {
       if (this.gesture === 'point') this.action = 'strike';
+      else if (this.gesture === 'two') this.action = 'storm';
       else if (this.gesture === 'fist') this.action = 'grab';
     } else if (this.gesture === 'open') {
       this.action = null;
@@ -437,6 +516,7 @@ export class WebcamInput {
           : 'Raise your hand before the camera.', 3.5);
       }
       if (this.previewOn) this._drawPreview();
+      this._finishRecording();
     }
 
     return {
@@ -462,6 +542,7 @@ export class WebcamInput {
 
     const color = this.gesture === 'fist' ? '#ffb060'
       : this.gesture === 'point' ? '#ff5a3c'
+      : this.gesture === 'two' ? '#c88cff'
       : this.palmActive ? '#ffd27a'
       : this.gesture === 'cupped' ? '#ffb060' : '#e9dccb';
     const X = (p) => (1 - p.x) * c.width; // mirrored, like the video
@@ -488,11 +569,35 @@ export class WebcamInput {
     const label = this.gesture === 'open' && this.palmActive ? 'open · still'
       : this.action === 'strike' ? `${this.gesture} · charging`
       : this.action === 'grab' ? `${this.gesture} · grabbing`
+      : this.action === 'storm' ? `${this.gesture} · summoning`
       : this.gesture;
     g.font = '600 30px Cinzel, Georgia, serif';
     g.fillStyle = 'rgba(0, 0, 0, 0.6)';
     g.fillText(label.toUpperCase(), 18, 46);
     g.fillStyle = color;
     g.fillText(label.toUpperCase(), 16, 44);
+
+    // G: the live numbers the gestures are read from (for tuning config.js).
+    if (this.showNumbers) {
+      const [i, m, r, p] = this.fingers;
+      const lines = [
+        `fingers  I ${i.toFixed(2)}  M ${m.toFixed(2)}  R ${r.toFixed(2)}  P ${p.toFixed(2)}`,
+        `openness ${this.openness.toFixed(2)} · ${this.handedness} hand`,
+      ];
+      g.font = '600 22px Georgia, serif';
+      lines.forEach((text, k) => {
+        const y = c.height - 20 - (lines.length - 1 - k) * 28;
+        g.fillStyle = 'rgba(0, 0, 0, 0.65)';
+        g.fillText(text, 18, y + 2);
+        g.fillStyle = '#f4e7d4';
+        g.fillText(text, 16, y);
+      });
+    }
+    if (this.recording) {
+      g.fillStyle = '#ff3b2f';
+      g.beginPath();
+      g.arc(c.width - 28, 30, 12, 0, Math.PI * 2);
+      g.fill();
+    }
   }
 }

@@ -255,6 +255,11 @@ const SHADER_NOISE = /* glsl */ `
     for (int i = 0; i < 4; i++) { v += a * vnoise(p); p *= 2.02; a *= 0.5; }
     return v;
   }
+  // A cheaper, softer version (2 layers instead of 4) for large, smooth
+  // shapes where the fine detail would never be seen anyway.
+  float fbm2(vec3 p) {
+    return 0.667 * vnoise(p) + 0.333 * vnoise(p * 2.02);
+  }
   // Distance to the border between the two nearest random cells.
   // Small value = we are right on a crack line.
   float cellEdge(vec3 p) {
@@ -303,9 +308,9 @@ function makeHandMaterial(color) {
 
         // Cracks: cell borders, warped by noise so they wander, and only
         // in some areas so the stone isn't covered in a perfect web.
-        vec3 hCp = vRest * uCrackScale + (fbm3(vRest * 0.8) - 0.5) * 1.6;
+        vec3 hCp = vRest * uCrackScale + (fbm2(vRest * 0.8) - 0.5) * 1.6;
         float hEdge = cellEdge(hCp);
-        float hRegion = smoothstep(0.38, 0.6, fbm3(vRest * 0.35 + 4.0));
+        float hRegion = smoothstep(0.38, 0.6, fbm2(vRest * 0.35 + 4.0));
         float hWidth = uCrackWidth * (0.5 + hRegion);
         float hCrack = (1.0 - smoothstep(0.0, hWidth, hEdge)) * (0.25 + 0.75 * hRegion);
         float hCrevice = 1.0 - smoothstep(0.0, hWidth * 3.0, hEdge);

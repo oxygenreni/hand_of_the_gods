@@ -203,17 +203,20 @@ export class Inhabitants {
       const p = this.people[i];
       let moving = true;
 
-      // Find the strongest hand influence on this person.
+      // Find the strongest hand influence on this person. (The influence
+      // itself is reused, with its distance kept separately, so no new
+      // object is made for every person every frame.)
       let action = null;
+      let actionD = 0;
       for (const inf of influences) {
         const d = Math.hypot(p.x - inf.x, p.z - inf.z);
-        if (inf.kind === 'flee' && d < (inf.radius ?? cfg.fleeRadius)) { action = { ...inf, d }; break; }
-        if (inf.kind === 'gather' && d < cfg.gatherRadius * 1.6 && !action) action = { ...inf, d };
+        if (inf.kind === 'flee' && d < (inf.radius ?? cfg.fleeRadius)) { action = inf; actionD = d; break; }
+        if (inf.kind === 'gather' && d < cfg.gatherRadius * 1.6 && !action) { action = inf; actionD = d; }
       }
 
       if (action && action.kind === 'flee') {
         p.mode = 'free';
-        const away = Math.max(action.d, 0.01);
+        const away = Math.max(actionD, 0.01);
         this._moveFree(p, p.x + ((p.x - action.x) / away) * 5, p.z + ((p.z - action.z) / away) * 5, cfg.fleeSpeed, dt);
         p.free.x = p.x; p.free.z = p.z;
       } else if (action && action.kind === 'gather') {

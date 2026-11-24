@@ -35,10 +35,13 @@ Press **M** at any time to switch modes. The current mode is shown in a corner l
 | **Point** (index finger out) at the rival city | Charge a strike |
 | **Open your hand** once the orb is full | Release the strike |
 | **Make a fist over a rock**, swing, open | Pick it up and throw it (a fist never starts a strike) |
+| ...keep holding the rock a moment | It catches fire: throw a **fireball** |
+| **Two fingers out** (index + middle) over a rival city | Summon a **Comet Storm** · open your hand to unleash it |
 | **Open palm, held still** over your shrine | Raise your shield for a moment |
 | Rest your hand over damage in your city | It rebuilds by itself (nurture) |
 | **C** | Show or hide the small webcam preview |
-| **M** / **H** | Switch to mouse / show help |
+| **G** · **1**–**6** | Show the gesture numbers · record a gesture (see "Tuning the gestures") |
+| **M** / **H** / **P** | Switch to mouse / show help / show the frame rate |
 
 Tips: good, even light on your hand works best. Keep your whole hand in view of the camera,
 and hold it about an arm's length away. Either hand works.
@@ -50,10 +53,12 @@ and hold it about an arm's length away. Either hand works.
 | Move the mouse | Moves the titan hand |
 | **Hold left click** over the rival city | Charge a strike. Release when full to strike. |
 | **Hold left click on a rock**, flick, let go | Pick it up and throw it |
+| ...keep holding the rock a moment | It catches fire: throw a **fireball** |
+| Hold **T** (or the middle mouse button) over a rival city | Summon a **Comet Storm** · release when ready |
 | **Right click** (or **SPACE**) | Raise your shield for a moment |
 | Rest the hand over damage in your city | It rebuilds by itself (nurture) |
 | Hold **E** / release **E** | Charge / strike (keyboard alternative) |
-| **M** / **H** | Switch to webcam / show help |
+| **M** / **H** / **P** | Switch to webcam / show help / show the frame rate |
 
 Even in mouse mode, the hand is fully animated: it points as you charge, closes into a fist
 around a rock, turns palm-down when shielding, and breathes when idle.
@@ -66,8 +71,10 @@ around a rock, turns palm-down when shielding, and breathes when idle.
 the abyss. In single-player, the rival is **The Hollow God**, a computer-controlled god.
 
 ### Winning
-- Rounds last **3 minutes**. The god with the **most worshippers** (living people in their
+- Rounds last **2½ minutes**. The god with the **most worshippers** (living people in their
   city) when time runs out wins.
+- **The last rites:** in the final **30 seconds** a bell tolls, the sky burns, and every miracle
+  costs **half**, so every round ends in a storm of miracles.
 - Your worshippers die when buildings are ruined, and slowly return when you rebuild.
 
 ### Belief
@@ -113,6 +120,27 @@ the abyss. In single-player, the rival is **The Hollow God**, a computer-control
   Dropped on your own city, it crumbles harmlessly.
 - Rocks are free. A shattered rock grows back near its city a few seconds later.
 
+**Fireball**
+- Keep holding a rock for about **1.2 seconds** and it catches fire. Throw it as usual.
+- A fireball costs **15 belief** (paid when it is thrown) and hits a little harder than a rock.
+- It sets the buildings around the impact **alight**. Fire can leap to a neighbour or two
+  before it dies out, and a burning building collapses after a few seconds.
+- **Put fires out** by resting your hand over them in your own city (nurture).
+
+**Comet Storm** (the ultimate miracle)
+- Costs **80 belief** (paid when unleashed). It can't be used in the first 20 seconds of a
+  round, and then only once every **45 seconds**.
+- Summon it over a rival city (it takes **1.5 seconds**; a violet orb grows in your hand and a
+  violet ring shows the area), then release. A vortex opens in the sky and **16 comets** rain
+  down over about 4 seconds.
+- A shield stops comets, but loses **4 belief** for each one, and only lasts 1.6 seconds, so a
+  storm usually breaks through.
+
+**Your city grows**
+- A healthy city (almost all of its buildings standing, and nothing hit for 10 seconds) slowly
+  builds new buildings on the empty ring of land around its edge, about one every 6 seconds.
+- More buildings mean more worshippers and belief, but also a bigger target.
+
 **Nurture**
 - Rest your hand over damaged or ruined buildings in your own city: golden light falls from
   your palm and they rebuild. No button needed.
@@ -124,10 +152,20 @@ the abyss. In single-player, the rival is **The Hollow God**, a computer-control
 - A city is never eliminated. If it is almost entirely ruined, its shrine slowly regrows it.
 
 ### The rival god
-The Hollow God strikes when it has enough belief, throws rocks, nurtures when it is damaged, and tries to
+The Hollow God strikes when it has enough belief, throws rocks and fireballs, summons Comet
+Storms, nurtures when it is damaged, puts out its fires, and tries to
 time its shield against your strikes. It guesses when you will release, so holding a full
 charge a moment longer can bait it into shielding too early. Its difficulty (easy or normal)
 can be changed in `js/config.js`.
+
+### Tuning the gestures
+Hands and cameras differ, so webcam mode has a small recorder for tuning:
+- **G** shows the numbers the gestures are read from on the camera preview: how straight each
+  finger is (I, M, R, P: about 2 = straight, 1 = curled) and how open the hand is.
+- **1**–**6** record a gesture for 2 seconds (1 open, 2 fist, 3 point, 4 two fingers,
+  5 relaxed hand, 6 other) and download it as a small file of hand coordinates (never any
+  video). Put the files in the `gesture_samples` folder; the thresholds in `CONFIG.webcam` can
+  then be set from real hands.
 
 ---
 

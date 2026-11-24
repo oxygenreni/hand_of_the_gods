@@ -12,22 +12,27 @@ const HELP = {
     ['Move mouse', 'Move your hand across the battlefield'],
     ['Hold left click', 'Charge a strike over a rival city · release when full'],
     ['Left click on a rock', 'Pick it up · flick the mouse and let go to throw it'],
+    ['…keep holding the rock', 'It catches fire: a FIREBALL (fire spreads between buildings)'],
+    ['Hold T / middle button', 'Summon a COMET STORM over a rival city · release when ready'],
     ['Right click / SPACE', 'Raise a shield for a moment (time it just before a hit!)'],
     ['Rest over damage', 'Your hand rebuilds your own city by itself'],
     ['Hold E / release E', 'Charge / strike (keyboard)'],
     ['M', 'Switch to webcam / mouse'],
-    ['H', 'Show / hide this help'],
+    ['H / P', 'Show / hide this help · the frame rate'],
   ],
   webcam: [
     ['Move your hand', 'Move the titan hand'],
     ['Point (index finger out)', 'Charge a strike over a rival city'],
     ['Open your hand', 'Release the strike (once the orb is full)'],
     ['Fist over a rock', 'Pick it up · swing your hand and open it to throw'],
+    ['…keep holding the rock', 'It catches fire: a FIREBALL (fire spreads between buildings)'],
+    ['Two fingers out', 'Summon a COMET STORM over a rival city · open your hand to unleash'],
     ['Open palm, still, over your shrine', 'Raise a shield for a moment'],
     ['Rest over damage', 'Your hand rebuilds your own city by itself'],
     ['C', 'Show / hide the webcam preview'],
+    ['G · 1–6', 'Gesture numbers · record a gesture (1 open 2 fist 3 point 4 two 5 relaxed 6 other)'],
     ['M', 'Switch to webcam / mouse'],
-    ['H', 'Show / hide this help'],
+    ['H / P', 'Show / hide this help · the frame rate'],
   ],
 };
 
@@ -36,6 +41,8 @@ const HELP_RULES = [
   'Most worshippers when time runs out wins.',
   'Belief is your power: miracles spend it, your city earns it.',
   'A shield raised just before a strike lands is a PERFECT block: free, and the strike is hurled back.',
+  'Rest your hand over a fire in your own city to put it out.',
+  'An unharmed, healthy city slowly grows. In the last 30 seconds every miracle costs half.',
 ];
 
 export class UI {
@@ -163,8 +170,9 @@ export class UI {
   }
 
   // ---------- Miracle chips (what YOU can do right now) ----------
-  // Greyed out when you can't afford it; the shield shows its cooldown.
-  updateMiracles(state, localId, shieldCooldownLeft) {
+  // Greyed out when you can't afford it; the shield and the storm show
+  // their cooldowns. `info` = { shieldWait, stormWait, factor } (from rules.js).
+  updateMiracles(state, localId, info) {
     const box = document.getElementById('miracles');
     if (!box || !state) return;
     if (!this.chips) {
@@ -175,23 +183,38 @@ export class UI {
         box.append(chip);
         return { el: chip, cost: chip.querySelector('.miracle-cost') };
       };
-      this.chips = { strike: make('Strike'), shield: make('Shield') };
+      this.chips = { strike: make('Strike'), shield: make('Shield'), fireball: make('Fireball'), storm: make('Comet Storm') };
     }
     const p = CONFIG.powers;
+    const f = info.factor; // the last rites make everything cheaper
+    const price = (cost) => Math.round(cost * f);
     const me = state.players.find((pl) => pl.id === localId);
     const powers = state.powers[localId];
     if (!me || !powers) return;
 
     const strike = this.chips.strike;
-    strike.el.classList.toggle('off', me.belief < p.strikeCost && !powers.charge);
+    strike.el.classList.toggle('off', me.belief < price(p.strikeCost) && !powers.charge);
     strike.el.classList.toggle('active', !!powers.charge);
-    setText(strike.cost, String(p.strikeCost));
+    setText(strike.cost, String(price(p.strikeCost)));
 
     const shield = this.chips.shield;
-    const wait = shieldCooldownLeft;
-    shield.el.classList.toggle('off', !powers.shield && (wait > 0 || me.belief < p.shieldCost));
+    const wait = info.shieldWait;
+    shield.el.classList.toggle('off', !powers.shield && (wait > 0 || me.belief < price(p.shieldCost)));
     shield.el.classList.toggle('active', !!powers.shield);
-    setText(shield.cost, powers.shield ? 'up' : wait > 0 ? `${Math.ceil(wait)}s` : String(p.shieldCost));
+    setText(shield.cost, powers.shield ? 'up' : wait > 0 ? `${Math.ceil(wait)}s` : String(price(p.shieldCost)));
+
+    // Fireball: hold a rock until it burns.
+    const fireball = this.chips.fireball;
+    const burning = state.rocks?.some((r) => r.heldBy === localId && r.fire);
+    fireball.el.classList.toggle('off', !burning && me.belief < price(CONFIG.fire.fireballCost));
+    fireball.el.classList.toggle('active', !!burning);
+    setText(fireball.cost, String(price(CONFIG.fire.fireballCost)));
+
+    const storm = this.chips.storm;
+    const stormWait = info.stormWait;
+    storm.el.classList.toggle('off', !powers.storm && (stormWait > 0 || me.belief < price(CONFIG.storm.cost)));
+    storm.el.classList.toggle('active', !!powers.storm);
+    setText(storm.cost, stormWait > 0 ? `${Math.ceil(stormWait)}s` : String(price(CONFIG.storm.cost)));
   }
 
   // The bar shakes red when a power fails.
@@ -203,6 +226,17 @@ export class UI {
     bar.el.classList.add('failed');
   }
 
+  // ---------- Performance readout (P) ----------
+  togglePerf() {
+    document.getElementById('perf').classList.toggle('hidden');
+  }
+
+  updatePerf(fps, pixelRatio) {
+    const el = document.getElementById('perf');
+    if (el.classList.contains('hidden')) return;
+    setText(el, `${Math.round(fps)} fps · resolution ${pixelRatio.toFixed(2)}×`);
+  }
+
   // ---------- Round timer ----------
 
   updateTimer(round, phase) {
@@ -211,7 +245,7 @@ export class UI {
     const secs = Math.ceil(round.timeLeft);
     const text = `Round ${round.number} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
     if (el.textContent !== text) el.textContent = text;
-    el.classList.toggle('urgent', phase === 'playing' && secs <= 10);
+    el.classList.toggle('urgent', phase === 'playing' && secs <= CONFIG.round.finalSeconds);
   }
 
   // ---------- Victory ----------

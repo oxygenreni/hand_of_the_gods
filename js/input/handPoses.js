@@ -1,5 +1,5 @@
 // =============================================================
-// handPoses.js — preset hand shapes (open, fist, cupped, palm-down, point)
+// handPoses.js — preset hand shapes (open, fist, cupped, palm-down, point, two)
 // written in the SAME 21-landmark format that MediaPipe produces
 // from a webcam. Mouse mode and the AI god blend between these, so
 // every hand in the game is drawn the same way.
@@ -109,6 +109,15 @@ export const POSES = {
     spread: 0.35,
     curl: [1.45, 1.7, 1.1],
     fingerCurls: [[-0.02, 0.04, 0.03], [1.45, 1.7, 1.1], [1.45, 1.7, 1.1], [1.4, 1.65, 1.1]],
+    thumb: { yaw: -0.5, inward: 0.75, pitch: 0.45 },
+    arch: 0.3,
+  }),
+  // Two fingers out (index and middle), the others curled: summoning a
+  // Comet Storm.
+  two: buildPose({
+    spread: 0.9,
+    curl: [1.45, 1.7, 1.1],
+    fingerCurls: [[-0.02, 0.04, 0.03], [-0.02, 0.04, 0.03], [1.45, 1.7, 1.1], [1.4, 1.65, 1.1]],
     thumb: { yaw: -0.5, inward: 0.75, pitch: 0.45 },
     arch: 0.3,
   }),

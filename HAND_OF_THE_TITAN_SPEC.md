@@ -253,8 +253,13 @@ Approved by me after playtesting showed the loop felt thin. Build in this order,
 - **D. Comet Storm** (ultimate): very expensive, long cooldown (~45 s), short wind-up, then ~12 comets rain over a wide circle on a rival city. Shields soak comets, but each drains the defender's belief.
 - **E.** The AI god uses all new miracles; help overlay, config and README updated.
 
-Temporary controls (better gestures later, tuned from recorded samples of my hand):
-mouse **R** = grab/throw (hold to ignite), **T** = Comet Storm; webcam **pinch** = grab/throw, **point** (index up) held = Comet Storm.
+Controls as built (changed with me during playtesting):
+- webcam: **point** = charge strike, **open hand** = release; **fist** over a rock = grab, open = throw
+  (hold ~1.2 s = fireball); **two fingers** = Comet Storm, open = unleash; open palm still over shrine = shield.
+- mouse: left click = strike / grab a rock (flick + release = throw, hold = fireball); right click / SPACE = shield;
+  hold **T** or middle button = Comet Storm. Nurture is automatic over damage (both modes).
+- Also added on request: score = worshippers, timed shield with perfect block, aim assist (webcam),
+  rounds of 2½ min with the "last rites" (final 30 s: half-price miracles), gesture recorder (G, 1–6).
 
 ---
 

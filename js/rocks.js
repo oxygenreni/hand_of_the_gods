@@ -141,9 +141,15 @@ export class RockRenderer {
       v.glow += ((glowing ? 1 : 0) - v.glow) * (1 - Math.exp(-10 * dt));
       const hover = v.glow * (0.6 + 0.3 * Math.sin(time * 6));
       const flash = v.flash * c.pickupFlash;
-      if (flash > hover) v.material.emissive.copy(v.flashColor);
-      else v.material.emissive.set(myColor);
-      v.material.emissiveIntensity = Math.max(hover, flash);
+      if (rock.fire) {
+        // A fireball: glowing orange from inside, flickering.
+        v.material.emissive.setRGB(1, 0.35, 0.05);
+        v.material.emissiveIntensity = 1.6 + 0.6 * Math.sin(time * 23 + v.sizeJitter * 9);
+      } else {
+        if (flash > hover) v.material.emissive.copy(v.flashColor);
+        else v.material.emissive.set(myColor);
+        v.material.emissiveIntensity = Math.max(hover, flash);
+      }
       v.lastState = rock.state;
     }
 

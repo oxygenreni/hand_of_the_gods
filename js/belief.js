@@ -14,6 +14,7 @@ export function countBuildings(city) {
   for (const b of city.buildings) {
     if (b.state === 'intact') intact++;
     else if (b.state === 'ruined') ruined++;
+    else if (b.state === 'unbuilt') continue; // an empty lot: not a building yet
     else hurt++; // damaged or rebuilding
   }
   return { intact, hurt, ruined };

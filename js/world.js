@@ -5,7 +5,7 @@
 // =============================================================
 
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
+import { CONFIG, cityOuterRadius } from './config.js';
 import { City } from './city.js';
 import { Inhabitants } from './inhabitants.js';
 import { Landscape } from './landscape.js';
@@ -50,7 +50,7 @@ export class World {
     const r = Math.hypot(x, z);
     if (r < w.abyssRadius) return -Infinity;
     for (const c of this.cityCenters) {
-      if (Math.hypot(x - c.x, z - c.z) < w.cityRadius + 1.2) return w.plazaHeight;
+      if (Math.hypot(x - c.x, z - c.z) < cityOuterRadius() + 1.2) return w.plazaHeight;
     }
     return this._terrainHeight(x, z);
   }
@@ -74,15 +74,17 @@ export class World {
       this.landscapeKey = key;
     }
 
-    // A raised stone platform beneath each city.
+    // A raised stone platform beneath each city (wide enough for its growth ring).
     for (const player of this.gameState.players) {
       const c = this.gameState.cities[player.id];
       const tint = new THREE.Color(0x2a2522).lerp(new THREE.Color(player.color), 0.06);
       const plaza = new THREE.Mesh(
-        new THREE.CylinderGeometry(w.cityRadius + 1.2, w.cityRadius + 2.4, 1.2, 72),
+        // Deep enough that its sides reach into the ground, even where the
+        // land slopes down toward the abyss.
+        new THREE.CylinderGeometry(cityOuterRadius() + 1.2, cityOuterRadius() + 2.4, 5, 72),
         new THREE.MeshStandardMaterial({ color: tint, roughness: 0.95 })
       );
-      plaza.position.set(c.centerX, w.plazaHeight - 0.6, c.centerZ);
+      plaza.position.set(c.centerX, w.plazaHeight - 2.5, c.centerZ);
       plaza.receiveShadow = true;
       this.group.add(plaza);
     }
@@ -102,7 +104,7 @@ export class World {
   getReachRadius() {
     const w = CONFIG.world;
     const ring = w.cityRingRadius[this.gameState.players.length] ?? w.cityRingRadius[2];
-    return ring + w.cityRadius + CONFIG.hand.reachPadding;
+    return ring + cityOuterRadius() + CONFIG.hand.reachPadding;
   }
 
   // Reacts to rule results (e.g. people scatter from a strike).

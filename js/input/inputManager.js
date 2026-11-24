@@ -73,6 +73,23 @@ export class InputManager {
   }
 
   // Pressed C: show / hide the webcam preview (webcam mode only).
+  // The gesture recorder only works with the camera.
+  toggleGestureNumbers() {
+    if (this.mode !== 'webcam') {
+      this.ui.showMessage('Gesture numbers are only for webcam mode (press M).', 2.5);
+      return;
+    }
+    this.webcam.toggleGestureNumbers();
+  }
+
+  recordGesture(label) {
+    if (this.mode !== 'webcam') {
+      this.ui.showMessage('The gesture recorder is only for webcam mode (press M).', 2.5);
+      return;
+    }
+    this.webcam.recordGesture(label);
+  }
+
   togglePreview() {
     if (this.mode !== 'webcam') {
       this.ui.showMessage('The camera preview is only for webcam mode (press M).', 2.5);
@@ -90,7 +107,7 @@ export class InputManager {
   getIntent() {
     if (this.mode === 'mouse') return this.mouse.getIntent();
     if (this.mode === 'webcam') return this.webcam.getIntent();
-    return { strike: false, grab: false, shield: false, palm: false, rest: false };
+    return { strike: false, grab: false, storm: false, shield: false, palm: false, rest: false };
   }
 
   // Returns this frame's hand data, or null before the game has started.

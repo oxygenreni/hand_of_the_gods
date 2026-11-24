@@ -9,6 +9,7 @@
 //   Hold LEFT click / E     → charge (pointing) · release → strike
 //                             (on a rock: grab it (fist) · flick and release → throw)
 //   RIGHT click / SPACE     → raise a shield over your city (a short burst)
+//   Hold T / MIDDLE button  → summon a Comet Storm · release when ready → unleash it
 //   Rest over damage in your own city → it rebuilds by itself (nurture)
 // powers.js turns these intents into power events.
 // =============================================================
@@ -28,7 +29,8 @@ export class MouseInput {
     this.pointer = null;            // last mouse position in screen space (-1..1)
     this.left = false;
     this.right = false;
-    this.keys = { space: false, e: false };
+    this.keys = { space: false, e: false, t: false };
+    this.middle = false;
 
     // Hand position on the battlefield (smoothed).
     const home = world.getCityCenter(playerId);
@@ -51,15 +53,18 @@ export class MouseInput {
     };
     this._onDown = (e) => {
       if (e.button === 0) this.left = true;
+      if (e.button === 1) { this.middle = true; e.preventDefault(); } // (no auto-scroll)
       if (e.button === 2) this.right = true;
     };
     this._onUp = (e) => {
       if (e.button === 0) this.left = false;
+      if (e.button === 1) this.middle = false;
       if (e.button === 2) this.right = false;
     };
     this._onKey = (e, down) => {
       if (e.code === 'Space') { this.keys.space = down; e.preventDefault(); }
       if (e.code === 'KeyE') this.keys.e = down;
+      if (e.code === 'KeyT') this.keys.t = down;
     };
     this._onKeyDown = (e) => this._onKey(e, true);
     this._onKeyUp = (e) => this._onKey(e, false);
@@ -92,8 +97,8 @@ export class MouseInput {
   }
 
   releaseAll() {
-    this.left = this.right = false;
-    this.keys.space = this.keys.e = false;
+    this.left = this.right = this.middle = false;
+    this.keys.space = this.keys.e = this.keys.t = false;
   }
 
   // Puts the hand at a spot (used when switching from the webcam, so
@@ -108,12 +113,14 @@ export class MouseInput {
   getIntent() {
     const press = this.left || this.keys.e;
     const shield = this.right || this.keys.space;
+    const storm = this.middle || this.keys.t;
     return {
       strike: press,  // the same button does both: over a rock it grabs,
       grab: press,    // anywhere else it charges (powers.js decides)
+      storm,
       shield,
       palm: false,
-      rest: !press && !shield, // a resting hand nurtures damage in your city
+      rest: !press && !shield && !storm, // a resting hand nurtures damage in your city
     };
   }
 
@@ -138,6 +145,7 @@ export class MouseInput {
     const intent = this.getIntent();
     let pose = 'open';
     if (intent.grab && this.holdingRock) pose = 'fist';
+    else if (intent.storm) pose = 'two';
     else if (intent.strike) pose = 'point';
     else if (intent.shield) pose = 'palmDown';
     stepPoseWeights(this.poseWeights, pose, h.poseBlendSpeed, dt);

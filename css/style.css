@@ -349,6 +349,20 @@ h1 {
   .help-row { grid-template-columns: 1fr; gap: 2px; }
 }
 
+/* Performance readout (P). */
+#perf {
+  position: fixed;
+  left: 16px;
+  bottom: 44px;
+  font-family: var(--title-font);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  color: var(--ink-dim);
+  text-shadow: 0 0 8px #000;
+  font-variant-numeric: tabular-nums;
+}
+#perf.hidden { display: none; }
+
 /* ---------- Fatal error ---------- */
 #fatal, #fatal-noscript {
   position: fixed;

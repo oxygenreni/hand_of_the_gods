@@ -14,12 +14,18 @@
 //     and you can bait it into shielding too early.
 //   • STRIKES your city when it has enough belief
 //   • THROWS rocks: grabs one from the fields, swings its hand toward
-//     your city and lets go (with the speed a hand would need)
+//     your city and lets go (with the speed a hand would need). Sometimes
+//     it waits for the rock to catch fire first (a fireball).
+//   • Summons a COMET STORM over your city when it's ready and rich enough
+//   • Puts out fires in its own city with a nurturing palm
 // Difficulty ("easy" / "normal") is set in config.js.
 // =============================================================
 
-import { CONFIG } from './config.js';
-import { chargeProgress, powerSettings, shieldCooldownLeft, rockUnder, rockSpeedFor } from './rules.js';
+import { CONFIG, cityOuterRadius } from './config.js';
+import {
+  chargeProgress, stormProgress, stormCooldownLeft, costFactor, powerSettings,
+  shieldCooldownLeft, rockUnder, rockSpeedFor, isBroken,
+} from './rules.js';
 import { blendPoses, stepPoseWeights, gestureFromWeights } from './input/handPoses.js';
 
 const rand = (min, max) => min + Math.random() * (max - min);
@@ -38,6 +44,7 @@ export class AIGod {
     this.task = null;              // { kind: "strike" | "nurture" | "rock", ... }
     this.nextStrikeAt = rand(6, 10); // don't strike in the first seconds
     this.nextRockAt = rand(10, 16);
+    this.nextStormThink = rand(3, 6); // when it next considers a Comet Storm
     this.flingSpeed = 0;             // > 0 while the hand swings for a throw
     this.threatSeen = false;   // is a rival charging at us right now?
     this.reactAt = 0;          // when it plans to raise its shield
@@ -86,6 +93,7 @@ export class AIGod {
     // ----- Which pose? -----
     let pose = 'open';
     if (powers.holding) pose = 'fist';
+    else if (powers.storm) pose = 'two';
     else if (powers.charge) pose = 'point';
     else if (powers.shield) pose = 'palmDown';
     else if (powers.nurture) pose = 'cupped';
@@ -128,9 +136,9 @@ export class AIGod {
 
   // ----- Defence: spot charges aimed at us, time a shield burst -----
   _watchForThreats(state, now, powers, me, events) {
-    const attacker = state.players.find(
-      (p) => p.id !== this.playerId && state.powers[p.id].charge?.targetId === this.playerId
-    );
+    const attacker = state.players.find((p) => p.id !== this.playerId && (
+      state.powers[p.id].charge?.targetId === this.playerId || state.powers[p.id].storm?.targetId === this.playerId
+    ));
     if (attacker && !this.threatSeen) {
       this.threatSeen = true;
       this._planShield(state, attacker, now);
@@ -158,7 +166,7 @@ export class AIGod {
   // The closest rock lying in the fields around its own city.
   _nearestRock(state, home) {
     let best = null;
-    let bestD = CONFIG.world.cityRadius + 14;
+    let bestD = cityOuterRadius() + 12;
     for (const rock of state.rocks || []) {
       if (rock.state !== 'ground') continue;
       const d = Math.hypot(rock.x - home.centerX, rock.z - home.centerZ);
@@ -190,7 +198,10 @@ export class AIGod {
     }
     if (t.phase === 'grabbed') {
       if (now - t.since > 0.1 && !powers.holding) { done(); return; } // someone else got it
-      if (now - t.since > 0.5) this.task = this._aimRock(state, 'windup', now); // a moment of menace
+      // A plain rock goes quickly; for a fireball it waits until the rock burns.
+      const rock = state.rocks.find((r) => r.id === powers.holding);
+      const waitForFire = t.wantFire && rock && !rock.fire && now - t.since < CONFIG.fire.igniteSeconds + 0.6;
+      if (!waitForFire && now - t.since > 0.2) this.task = this._aimRock(state, 'windup', now);
       return;
     }
     if (!powers.holding) { done(); return; }
@@ -243,8 +254,12 @@ export class AIGod {
   // Decide whether, and when, to raise the shield against this attacker:
   // around the moment its charge becomes full (see ai.shieldTiming).
   _planShield(state, attacker, now) {
-    const charge = state.powers[attacker.id].charge;
-    const full = charge.startTime + powerSettings(attacker).chargeTime;
+    const { charge, storm } = state.powers[attacker.id];
+    // When the attack could land: a full strike charge, or the first comets
+    // of a storm (a storm keeps raining for a while, so it aims a bit later).
+    const full = charge
+      ? charge.startTime + powerSettings(attacker).chargeTime
+      : storm.startTime + CONFIG.storm.chargeTime + CONFIG.storm.fallSeconds + 0.6;
     this.willReact = Math.random() < this.settings.shieldChance;
     this.reactAt = Math.max(now + 0.2, full + rand(...this.settings.shieldTiming));
   }
@@ -256,9 +271,32 @@ export class AIGod {
     // Still holding a rock (e.g. it shielded mid-throw): finish the throw.
     if (!this.task && powers.holding) this.task = this._aimRock(state, 'swing', now);
 
+    // A fire in its own city: put it out first.
+    if (!this.task || this.task.kind === 'nurture') {
+      const burning = home.buildings.find((b) => b.fire);
+      if (burning && (!this.task || !this.task.fire)) {
+        if (powers.nurture) events.push({ type: 'nurture', playerId: this.playerId, x: this.x, z: this.z, active: false });
+        this.task = { kind: 'nurture', fire: true, x: burning.x, z: burning.z, until: now + 6 };
+      }
+    }
+
+    // Now and then, consider a Comet Storm.
+    if (!this.task && now >= this.nextStormThink) {
+      this.nextStormThink = now + rand(3, 6);
+      const price = CONFIG.storm.cost * costFactor(state);
+      const rivals = state.players.filter((p) => p.id !== this.playerId);
+      if (rivals.length && stormCooldownLeft(state, this.playerId) <= 0 &&
+          me.belief >= price + s.stormReserve && Math.random() < s.stormChance) {
+        const city = state.cities[pick(rivals).id];
+        const a = Math.random() * Math.PI * 2;
+        const d = Math.random() * 5;
+        this.task = { kind: 'storm', phase: 'aim', x: city.centerX + Math.cos(a) * d, z: city.centerZ + Math.sin(a) * d, giveUpAt: now + 6 };
+      }
+    }
+
     // Choose a new task when idle.
     if (!this.task) {
-      const broken = home.buildings.filter((b) => b.state !== 'intact');
+      const broken = home.buildings.filter((b) => isBroken(b));
       const strikeAffordable = me.belief >= CONFIG.powers.strikeCost + s.beliefReserve;
       const rivals = state.players.filter((p) => p.id !== this.playerId);
       if (broken.length >= s.nurtureWhenDamaged && me.belief > 15 && (!strikeAffordable || Math.random() < 0.6)) {
@@ -266,7 +304,7 @@ export class AIGod {
         this.task = { kind: 'nurture', x: b.x, z: b.z, until: now + rand(5, 9) };
       } else if (now >= this.nextRockAt && rivals.length && this._nearestRock(state, home)) {
         const rock = this._nearestRock(state, home);
-        this.task = { kind: 'rock', phase: 'fetch', rockId: rock.id, giveUpAt: now + 6 };
+        this.task = { kind: 'rock', phase: 'fetch', rockId: rock.id, giveUpAt: now + 6, wantFire: Math.random() < s.fireballChance };
       } else if (strikeAffordable && now >= this.nextStrikeAt && rivals.length) {
         // Aim at a random standing building in a rival city (with some error).
         const rivalCity = state.cities[pick(rivals).id];
@@ -311,6 +349,29 @@ export class AIGod {
       return;
     }
 
+    // --- Storm: move over the rival city, summon, unleash ---
+    if (this.task.kind === 'storm') {
+      const t = this.task;
+      this.goalX = t.x + Math.sin(now * 1.3) * 0.5;
+      this.goalZ = t.z + Math.cos(now * 1.1) * 0.5;
+      if (t.phase === 'aim' && (this._handNear(t.x, t.z, 2) || now > t.giveUpAt)) {
+        events.push({ type: 'stormStart', playerId: this.playerId, targetX: this.x, targetZ: this.z });
+        t.phase = 'summoning';
+        t.started = now;
+      } else if (t.phase === 'summoning') {
+        if (!powers.storm && now - t.started > 0.1) {
+          this.task = null; // it failed to start (cooldown, belief...)
+        } else if (powers.storm && stormProgress(state, this.playerId) >= 1) {
+          if (t.fullSince === undefined) t.fullSince = now;
+          if (now - t.fullSince >= 0.3) {
+            events.push({ type: 'storm', playerId: this.playerId, x: this.x, z: this.z });
+            this.task = null;
+          }
+        }
+      }
+      return;
+    }
+
     // --- Rock: fetch one, grab it, swing toward the rival, let go ---
     if (this.task.kind === 'rock') {
       this._runRockTask(state, now, powers, events);
@@ -324,7 +385,7 @@ export class AIGod {
       this.goalZ = t.z;
       const arrived = this._handNear(t.x, t.z, 2);
       const stillBroken = home.buildings.some(
-        (b) => b.state !== 'intact' && Math.hypot(b.x - t.x, b.z - t.z) < CONFIG.powers.nurtureRadius * 0.8
+        (b) => (isBroken(b) || b.fire) && Math.hypot(b.x - t.x, b.z - t.z) < CONFIG.powers.nurtureRadius * 0.8
       );
       const done = !stillBroken || now > t.until || me.belief < 8;
       if (done) {

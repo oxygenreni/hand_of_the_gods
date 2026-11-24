@@ -18,12 +18,19 @@
 //   { type: "nurture",      playerId, x, z, active }
 //   { type: "grab",         playerId, x, z }            (pick up a rock under the hand)
 //   { type: "throw",        playerId, x, z, vx, vz }    (let go: the rock keeps the hand's speed)
+//   { type: "stormStart",   playerId, targetX, targetZ } (start summoning a Comet Storm)
+//   { type: "stormCancel",  playerId }
+//   { type: "storm",        playerId, x, z }             (unleash it where the hand is)
+//
+// Also here: fire (fireballs set buildings alight, and fire spreads),
+// city growth (healthy cities build on the empty lots around them), and
+// the LAST RITES (the final seconds of a round, when miracles cost less).
 //
 // Winning: the god with the most WORSHIPPERS (living people) when time
 // runs out wins (see round.js). Belief is what you spend on miracles.
 // =============================================================
 
-import { CONFIG } from './config.js';
+import { CONFIG, cityOuterRadius } from './config.js';
 import { beliefPerSecond, updatePopulation, spend, drain, earn, canAfford } from './belief.js';
 import { rockSpot } from './gameState.js';
 
@@ -37,6 +44,27 @@ function isNumber(v) {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
+// An empty lot (state "unbuilt") is not a building yet: rules ignore it.
+function isBuilt(b) {
+  return b.state !== 'unbuilt';
+}
+// Damaged, ruined or rebuilding (but not an empty lot).
+export function isBroken(b) {
+  return b.state !== 'intact' && b.state !== 'unbuilt';
+}
+// Still standing (so it can burn).
+function isStanding(b) {
+  return b.state === 'intact' || b.state === 'damaged' || b.state === 'rebuilding';
+}
+
+// THE LAST RITES: in the final seconds of a round every miracle is cheaper.
+export function inFinalPhase(state) {
+  return !!state.round && state.phase === 'playing' && state.round.timeLeft <= CONFIG.round.finalSeconds;
+}
+export function costFactor(state) {
+  return inFinalPhase(state) ? CONFIG.round.finalCostFactor : 1;
+}
+
 // Strike radius and charge time can differ for webcam players (balance).
 export function powerSettings(player) {
   const p = CONFIG.powers;
@@ -47,9 +75,9 @@ export function powerSettings(player) {
   };
 }
 
-// The city (if any) under a world position.
+// The city (if any) under a world position (its growth ring counts too).
 export function cityAt(state, x, z) {
-  const reach = CONFIG.world.cityRadius + CONFIG.powers.targetMargin;
+  const reach = cityOuterRadius() + CONFIG.powers.targetMargin;
   for (const city of Object.values(state.cities)) {
     if (Math.hypot(x - city.centerX, z - city.centerZ) < reach) return city;
   }
@@ -61,6 +89,20 @@ export function shieldCooldownLeft(state, playerId) {
   const powers = state.powers[playerId];
   if (!powers || powers.shield) return 0;
   return Math.max(0, powers.shieldReadyAt - state.time);
+}
+
+// 0..1: how far along a player's Comet Storm summoning is.
+export function stormProgress(state, playerId) {
+  const storm = state.powers[playerId]?.storm;
+  if (!storm) return 0;
+  return Math.min(1, (state.time - storm.startTime) / CONFIG.storm.chargeTime);
+}
+
+// Seconds until a player can summon a Comet Storm again (0 = ready).
+export function stormCooldownLeft(state, playerId) {
+  const powers = state.powers[playerId];
+  if (!powers) return 0;
+  return Math.max(0, powers.stormReadyAt - state.time);
 }
 
 // 0..1: how far along a player's charge is.
@@ -87,12 +129,15 @@ export function applyEvent(state, event) {
     case 'nurture':      return setNurture(state, player, powers, event);
     case 'grab':         return grabRock(state, player, powers, event);
     case 'throw':        return throwRock(state, player, powers, event);
+    case 'stormStart':   return stormStart(state, player, powers, event);
+    case 'stormCancel':  return stormCancel(state, player, powers);
+    case 'storm':        return unleashStorm(state, player, powers, event);
     default:             return [];
   }
 }
 
 function chargeStart(state, player, powers, event) {
-  if (powers.charge) return [];
+  if (powers.charge || powers.storm || powers.holding) return [];
   if (!isNumber(event.targetX) || !isNumber(event.targetZ)) return [];
   const target = cityAt(state, event.targetX, event.targetZ);
   // You can't strike your own city.
@@ -101,7 +146,7 @@ function chargeStart(state, player, powers, event) {
   }
   // You must be able to afford the strike to start charging, but it is
   // only PAID when it's released (an early release costs a fraction).
-  const cost = CONFIG.powers.strikeCost;
+  const cost = CONFIG.powers.strikeCost * costFactor(state);
   if (!canAfford(player, cost)) {
     return [{ type: 'powerFailed', playerId: player.id, power: 'strike', reason: 'noBelief' }];
   }
@@ -138,8 +183,8 @@ function annihilate(state, player, powers, event) {
       { type: 'powerFailed', playerId: player.id, power: 'strike', reason: 'ownCity' },
     ];
   }
-  // Now the strike is paid for.
-  const cost = powers.charge.cost;
+  // Now the strike is paid for (at today's price: the last rites may have begun).
+  const cost = CONFIG.powers.strikeCost * costFactor(state);
   powers.charge = null;
   if (!spend(player, cost)) {
     return [
@@ -179,7 +224,7 @@ function annihilate(state, player, powers, event) {
     result.shieldBroken = true;
   }
 
-  ruinArea(target, event.x, event.z, radius, result);
+  ruinArea(state, target, event.x, event.z, radius, result);
   // A shattered shield is switched off, so its sound and visuals stop too.
   if (result.shieldBroken) return [result, { type: 'shieldOff', playerId: target.playerId }];
   return [result];
@@ -187,14 +232,15 @@ function annihilate(state, player, powers, event) {
 
 // Ruins buildings near (x, z), damages those a little further out, and
 // kills worshippers. Fills result.ruined / result.damaged with building ids.
-function ruinArea(city, x, z, radius, result) {
+// (Empty lots are skipped. Any hit makes the city pause its growth.)
+function ruinArea(state, city, x, z, radius, result) {
   const outer = radius * CONFIG.powers.damageRadiusFactor;
   for (const b of city.buildings) {
+    if (!isBuilt(b)) continue;
     const d = Math.hypot(b.x - x, b.z - z);
     if (d < radius) {
       if (b.state !== 'ruined') {
-        b.state = 'ruined';
-        b.progress = 0;
+        ruinBuilding(b);
         result.ruined.push(b.id);
       }
     } else if (d < outer && b.state === 'intact') {
@@ -204,6 +250,14 @@ function ruinArea(city, x, z, radius, result) {
     }
   }
   city.population = Math.max(0, city.population - result.ruined.length * CONFIG.powers.peopleLostPerRuin);
+  if (result.ruined.length || result.damaged.length) city.lastHitAt = state.time;
+}
+
+function ruinBuilding(b) {
+  b.state = 'ruined';
+  b.progress = 0;
+  b.fire = null;
+  b.growing = false;
 }
 
 // A perfect block hurls a smaller strike back onto one of the attacker's
@@ -225,7 +279,7 @@ function reflectStrike(state, defender, attacker) {
     result.blocked = true; // the attacker's own shield catches it
     return [result];
   }
-  ruinArea(city, spot.x, spot.z, result.radius, result);
+  ruinArea(state, city, spot.x, spot.z, result.radius, result);
   return [result];
 }
 
@@ -244,7 +298,7 @@ function setShield(state, player, powers, event) {
   if (state.time < powers.shieldReadyAt) {
     return [{ type: 'powerFailed', playerId: player.id, power: 'shield', reason: 'cooldown' }];
   }
-  if (!spend(player, p.shieldCost)) {
+  if (!spend(player, p.shieldCost * costFactor(state))) {
     return [{ type: 'powerFailed', playerId: player.id, power: 'shield', reason: 'noBelief' }];
   }
   powers.shield = true;
@@ -292,12 +346,14 @@ export function rockUnder(state, x, z) {
 }
 
 function grabRock(state, player, powers, event) {
-  if (powers.holding || powers.charge) return [];
+  if (powers.holding || powers.charge || powers.storm) return [];
   if (!isNumber(event.x) || !isNumber(event.z)) return [];
   const rock = rockUnder(state, event.x, event.z);
   if (!rock) return [];
   rock.state = 'held';
   rock.heldBy = player.id;
+  rock.heldSince = state.time;
+  rock.fire = false;
   powers.holding = rock.id;
   return [{ type: 'rockGrabbed', playerId: player.id, rockId: rock.id, x: rock.x, z: rock.z }];
 }
@@ -396,7 +452,7 @@ export function predictRockLanding(state, playerId, x, z, handVx, handVz) {
     y += vy * dt;
     z += v.vz * dt;
     const city = cityAt(state, x, z);
-    const inCity = city && Math.hypot(x - city.centerX, z - city.centerZ) < CONFIG.world.cityRadius + 1;
+    const inCity = city && Math.hypot(x - city.centerX, z - city.centerZ) < cityOuterRadius() + 1;
     if (y > (inCity ? c.hitHeight : 0)) continue;
     if (Math.hypot(x, z) < CONFIG.world.abyssRadius) return { x, z, where: 'abyss' };
     if (inCity) return { x, z, where: city.playerId === playerId ? 'own' : 'rival' };
@@ -417,28 +473,39 @@ function throwRock(state, player, powers, event) {
   const z = isNumber(event.z) ? event.z : rock.z;
   const v = aimedLaunch(state, player, x, z, event.vx, event.vz);
   const thrown = v.speed >= c.minSpeed && (c.cost <= 0 || spend(player, c.cost));
+  // A burning rock stays a fireball only if it's really thrown and paid for.
+  rock.fire = rock.fire && thrown && spend(player, CONFIG.fire.fireballCost * costFactor(state));
 
   Object.assign(rock, {
     state: 'flying', heldBy: null, thrownBy: player.id,
     x, z, y: CONFIG.hand.hoverHeight - c.holdBelowPalm,
     vx: thrown ? v.vx : 0, vz: thrown ? v.vz : 0, vy: thrown ? v.vy : 0,
   });
-  return [{ type: thrown ? 'rockThrown' : 'rockDropped', playerId: player.id, rockId: rock.id, speed: thrown ? v.speed : 0 }];
+  return [{ type: thrown ? 'rockThrown' : 'rockDropped', playerId: player.id, rockId: rock.id, speed: thrown ? v.speed : 0, fire: rock.fire }];
 }
 
 // Rocks in flight fall, and hit a shield, a city or the ground.
 function updateRocks(state, dt, results) {
   const c = CONFIG.rocks;
   const w = CONFIG.world;
-  const R = w.cityRadius;
+  const R = cityOuterRadius();
   const reach = (w.cityRingRadius[state.players.length] ?? w.cityRingRadius[2]) + R + CONFIG.hand.reachPadding;
+  const factor = costFactor(state);
 
   for (const rock of state.rocks || []) {
+    // Held long enough, a rock catches fire (if its holder can pay for a fireball).
+    if (rock.state === 'held' && !rock.fire && state.time - rock.heldSince >= CONFIG.fire.igniteSeconds) {
+      const holder = getPlayer(state, rock.heldBy);
+      if (holder && canAfford(holder, CONFIG.fire.fireballCost * factor)) {
+        rock.fire = true;
+        results.push({ type: 'rockIgnited', rockId: rock.id, playerId: rock.heldBy });
+      }
+    }
     // A shattered / lost rock comes back near its home city.
     if (rock.state === 'gone') {
       if (state.time >= rock.respawnAt && state.cities[rock.homeId]) {
         const spot = rockSpot(state.cities[rock.homeId]);
-        Object.assign(rock, { state: 'ground', x: spot.x, z: spot.z, y: 0, vx: 0, vy: 0, vz: 0, thrownBy: null });
+        Object.assign(rock, { state: 'ground', x: spot.x, z: spot.z, y: 0, vx: 0, vy: 0, vz: 0, thrownBy: null, fire: false });
         results.push({ type: 'rockSpawned', rockId: rock.id, x: rock.x, z: rock.z });
       }
       continue;
@@ -452,17 +519,18 @@ function updateRocks(state, dt, results) {
 
     const city = cityAt(state, rock.x, rock.z);
     const inCity = city && Math.hypot(rock.x - city.centerX, rock.z - city.centerZ) < R + 1;
+    const fire = rock.fire;
     const rival = city && city.playerId !== rock.thrownBy;
     const speed = Math.hypot(rock.vx, rock.vz);
 
     // A rival's shield dome stops it in mid-air.
     if (rival && state.powers[city.playerId].shield) {
-      const domeR = R + 3;
+      const domeR = R + 1.5;
       const d = Math.hypot(rock.x - city.centerX, rock.z - city.centerZ);
       if (d < domeR && rock.y < Math.sqrt(domeR * domeR - d * d)) {
         results.push({
           type: 'rockImpact', playerId: rock.thrownBy, targetId: city.playerId, rockId: rock.id,
-          x: rock.x, y: rock.y, z: rock.z, radius: 0, blocked: true, ruined: [], damaged: [],
+          x: rock.x, y: rock.y, z: rock.z, radius: 0, blocked: true, fire, ruined: [], damaged: [],
         });
         removeRock(state, rock);
         continue;
@@ -477,21 +545,31 @@ function updateRocks(state, dt, results) {
       results.push({ type: 'rockLost', rockId: rock.id, x: rock.x, z: rock.z });
       removeRock(state, rock);
     } else if (inCity && rival) {
-      // Crashes into a rival city. Faster = bigger impact.
+      // Crashes into a rival city. Faster = bigger impact. A fireball hits
+      // harder still and sets the buildings around it alight.
       const strength = Math.min(1.4, Math.max(0.6, speed / c.referenceSpeed));
       const result = {
         type: 'rockImpact', playerId: rock.thrownBy, targetId: city.playerId, rockId: rock.id,
-        x: rock.x, y: c.hitHeight, z: rock.z, radius: c.damageRadius * strength,
-        blocked: false, ruined: [], damaged: [],
+        x: rock.x, y: c.hitHeight, z: rock.z,
+        radius: c.damageRadius * strength * (fire ? CONFIG.fire.fireballRadiusScale : 1),
+        blocked: false, fire, ruined: [], damaged: [], ignited: [],
       };
-      ruinArea(city, rock.x, rock.z, result.radius, result);
+      ruinArea(state, city, rock.x, rock.z, result.radius, result);
+      if (fire) {
+        for (const b of city.buildings) {
+          if (Math.hypot(b.x - rock.x, b.z - rock.z) < result.radius * CONFIG.fire.igniteRadius && ignite(state, b, 0)) {
+            result.ignited.push(b.id);
+          }
+        }
+        if (result.ignited.length) city.lastHitAt = state.time;
+      }
       results.push(result);
       removeRock(state, rock);
     } else if (inCity) {
       // Dropped on your own city: it crumbles harmlessly (no friendly fire).
       results.push({
         type: 'rockImpact', playerId: rock.thrownBy, targetId: null, rockId: rock.id,
-        x: rock.x, y: c.hitHeight, z: rock.z, radius: 0, blocked: false, harmless: true, ruined: [], damaged: [],
+        x: rock.x, y: c.hitHeight, z: rock.z, radius: 0, blocked: false, harmless: true, fire, ruined: [], damaged: [],
       });
       removeRock(state, rock);
     } else if (Math.hypot(rock.x, rock.z) > reach) {
@@ -500,15 +578,207 @@ function updateRocks(state, dt, results) {
       removeRock(state, rock);
     } else {
       // Lands in the fields, where it can be picked up again.
-      Object.assign(rock, { state: 'ground', y: 0, vx: 0, vy: 0, vz: 0 });
-      results.push({ type: 'rockLanded', rockId: rock.id, x: rock.x, z: rock.z, speed });
+      Object.assign(rock, { state: 'ground', y: 0, vx: 0, vy: 0, vz: 0, fire: false });
+      results.push({ type: 'rockLanded', rockId: rock.id, x: rock.x, z: rock.z, speed, fire });
     }
   }
 }
 
 // A rock shatters or is lost; it reappears near its city later.
 function removeRock(state, rock) {
-  Object.assign(rock, { state: 'gone', respawnAt: state.time + CONFIG.rocks.respawnSeconds, vx: 0, vy: 0, vz: 0 });
+  Object.assign(rock, { state: 'gone', respawnAt: state.time + CONFIG.rocks.respawnSeconds, vx: 0, vy: 0, vz: 0, fire: false });
+}
+
+// ---------- Fire ----------
+
+// Sets a standing building alight. `gen` counts how many times the fire
+// has jumped (it stops spreading after CONFIG.fire.maxGenerations).
+function ignite(state, b, gen) {
+  if (!isStanding(b) || b.fire) return false;
+  b.fire = { until: state.time + CONFIG.fire.burnSeconds, gen, nextSpread: state.time + 1 };
+  return true;
+}
+
+// Burning buildings spread fire and burn down; a nurturing palm puts it out.
+function updateFires(state, city, powers, results) {
+  const F = CONFIG.fire;
+  const nurture = powers.nurture;
+  for (const b of city.buildings) {
+    if (!b.fire) continue;
+    if (!isStanding(b)) { b.fire = null; continue; }
+    // The god's own nurturing hand puts the flames out.
+    if (nurture && Math.hypot(b.x - nurture.x, b.z - nurture.z) <= CONFIG.powers.nurtureRadius) {
+      b.fire = null;
+      results.push({ type: 'fireOut', playerId: city.playerId, buildingId: b.id, x: b.x, z: b.z });
+      continue;
+    }
+    // Once a second it may leap to a neighbour.
+    if (state.time >= b.fire.nextSpread) {
+      b.fire.nextSpread += 1;
+      if (b.fire.gen < F.maxGenerations && Math.random() < F.spreadChance) {
+        const near = city.buildings.filter(
+          (o) => o !== b && !o.fire && isStanding(o) && Math.hypot(o.x - b.x, o.z - b.z) < F.spreadRadius
+        );
+        if (near.length) {
+          const next = near[Math.floor(Math.random() * near.length)];
+          ignite(state, next, b.fire.gen + 1);
+          results.push({ type: 'fireSpread', playerId: city.playerId, buildingId: next.id, x: next.x, z: next.z });
+        }
+      }
+    }
+    // Burnt down.
+    if (b.fire && state.time >= b.fire.until) {
+      ruinBuilding(b);
+      city.population = Math.max(0, city.population - CONFIG.powers.peopleLostPerRuin);
+      city.lastHitAt = state.time;
+      results.push({ type: 'burntDown', playerId: city.playerId, buildingId: b.id, x: b.x, z: b.z });
+    }
+  }
+}
+
+// ---------- Comet Storm ----------
+
+function stormStart(state, player, powers, event) {
+  if (powers.storm || powers.charge || powers.holding) return [];
+  if (!isNumber(event.targetX) || !isNumber(event.targetZ)) return [];
+  const target = cityAt(state, event.targetX, event.targetZ);
+  if (target && target.playerId === player.id) {
+    return [{ type: 'powerFailed', playerId: player.id, power: 'storm', reason: 'ownCity' }];
+  }
+  if (state.time < powers.stormReadyAt) {
+    return [{ type: 'powerFailed', playerId: player.id, power: 'storm', reason: 'stormCooldown' }];
+  }
+  const cost = CONFIG.storm.cost * costFactor(state);
+  if (!canAfford(player, cost)) {
+    return [{ type: 'powerFailed', playerId: player.id, power: 'storm', reason: 'noBelief' }];
+  }
+  powers.storm = { startTime: state.time, targetId: target ? target.playerId : null, cost };
+  return [{ type: 'stormCharging', playerId: player.id, targetId: powers.storm.targetId }];
+}
+
+function stormCancel(state, player, powers) {
+  if (!powers.storm) return [];
+  drain(player, powers.storm.cost * CONFIG.powers.fizzleCost);
+  powers.storm = null;
+  return [{ type: 'stormFizzle', playerId: player.id }];
+}
+
+function unleashStorm(state, player, powers, event) {
+  if (!powers.storm) return [];
+  if (!isNumber(event.x) || !isNumber(event.z)) return stormCancel(state, player, powers);
+  if (stormProgress(state, player.id) < 0.98) return stormCancel(state, player, powers);
+  const target = cityAt(state, event.x, event.z);
+  if (target && target.playerId === player.id) {
+    powers.storm = null;
+    return [
+      { type: 'stormFizzle', playerId: player.id },
+      { type: 'powerFailed', playerId: player.id, power: 'storm', reason: 'ownCity' },
+    ];
+  }
+  powers.storm = null;
+  const S = CONFIG.storm;
+  if (!spend(player, S.cost * costFactor(state))) {
+    return [
+      { type: 'stormFizzle', playerId: player.id },
+      { type: 'powerFailed', playerId: player.id, power: 'storm', reason: 'noBelief' },
+    ];
+  }
+  powers.stormReadyAt = state.time + S.cooldown;
+  state.storms.push({
+    playerId: player.id, targetId: target ? target.playerId : null,
+    x: event.x, z: event.z, left: S.comets, nextAt: state.time, interval: S.seconds / S.comets,
+  });
+  return [{ type: 'stormUnleashed', playerId: player.id, targetId: target ? target.playerId : null, x: event.x, z: event.z, radius: S.radius }];
+}
+
+// Storms drop their comets one by one; each comet lands a moment later.
+function updateStorms(state, results) {
+  const S = CONFIG.storm;
+  for (const storm of state.storms) {
+    while (storm.left > 0 && state.time >= storm.nextAt) {
+      // A random spot in the storm's circle (spread evenly over its area).
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random()) * S.radius;
+      const comet = {
+        id: `comet${state.cometCount = (state.cometCount || 0) + 1}`,
+        playerId: storm.playerId,
+        x: storm.x + Math.cos(a) * d, z: storm.z + Math.sin(a) * d,
+        impactAt: storm.nextAt + S.fallSeconds,
+      };
+      state.comets.push(comet);
+      results.push({ type: 'cometFalling', cometId: comet.id, playerId: comet.playerId, x: comet.x, z: comet.z, fall: S.fallSeconds });
+      storm.left--;
+      storm.nextAt += storm.interval;
+    }
+  }
+  state.storms = state.storms.filter((s) => s.left > 0);
+
+  const landed = state.comets.filter((c) => state.time >= c.impactAt);
+  if (!landed.length) return;
+  state.comets = state.comets.filter((c) => state.time < c.impactAt);
+  for (const comet of landed) results.push(...cometImpact(state, comet));
+}
+
+// One comet lands. A shield stops it but loses a little belief for each;
+// a shield that can't pay shatters (and the rest of the storm gets through).
+function cometImpact(state, comet) {
+  const S = CONFIG.storm;
+  const city = cityAt(state, comet.x, comet.z);
+  const inCity = city && Math.hypot(comet.x - city.centerX, comet.z - city.centerZ) < cityOuterRadius() + 1;
+  const rival = inCity && city.playerId !== comet.playerId;
+  const result = {
+    type: 'cometImpact', cometId: comet.id, playerId: comet.playerId, targetId: rival ? city.playerId : null,
+    x: comet.x, z: comet.z, radius: S.cometRadius, blocked: false, shieldBroken: false, ruined: [], damaged: [],
+  };
+  if (!rival) return [result]; // fell on empty land (or harmlessly on its summoner's city)
+
+  const defenderPowers = state.powers[city.playerId];
+  if (defenderPowers.shield) {
+    if (drain(getPlayer(state, city.playerId), S.hitCost)) {
+      result.blocked = true;
+      return [result];
+    }
+    dropShield(state, defenderPowers);
+    result.shieldBroken = true;
+  }
+  ruinArea(state, city, comet.x, comet.z, S.cometRadius, result);
+  if (result.shieldBroken) return [result, { type: 'shieldOff', playerId: city.playerId }];
+  return [result];
+}
+
+// ---------- City growth ----------
+
+// A healthy, unharmed city slowly builds on the empty lots around it:
+// more buildings → more worshippers and belief, but a bigger target.
+function cityGrowth(state, city, player, dt, results) {
+  const g = CONFIG.city;
+  let growing = false;
+  for (const b of city.buildings) {
+    if (!b.growing) continue;
+    if (b.state !== 'rebuilding') { b.growing = false; continue; }
+    growing = true;
+    growBuilding(b, g.growthSpeed * dt, player, results, 'grown');
+    if (b.state === 'intact') b.growing = false;
+  }
+  if (growing || state.time < city.nextGrowthAt) return;
+  city.nextGrowthAt = state.time + g.growthInterval;
+
+  // Healthy enough?
+  let built = 0, intact = 0;
+  for (const b of city.buildings) {
+    if (!isBuilt(b)) continue;
+    built++;
+    if (b.state === 'intact') intact++;
+  }
+  if (built === 0 || intact / built < g.growthHealth) return;
+  if (state.time - city.lastHitAt < g.growthCalm) return;
+
+  const lot = city.buildings.find((b) => b.state === 'unbuilt');
+  if (!lot) return;
+  lot.state = 'rebuilding';
+  lot.progress = 0;
+  lot.growing = true;
+  results.push({ type: 'cityGrows', playerId: player.id, buildingId: lot.id, x: lot.x, z: lot.z });
 }
 
 // ---------- Time passing ----------
@@ -538,7 +808,7 @@ export function tick(state, dt) {
     if (powers.nurture) {
       const { x, z } = powers.nurture;
       const broken = city.buildings.filter(
-        (b) => b.state !== 'intact' && Math.hypot(b.x - x, b.z - z) <= p.nurtureRadius
+        (b) => isBroken(b) && Math.hypot(b.x - x, b.z - z) <= p.nurtureRadius
       );
       if (broken.length) {
         if (drain(player, p.nurtureCostPerSecond * dt)) {
@@ -559,33 +829,41 @@ export function tick(state, dt) {
     // A ruined city is never eliminated: when almost nothing stands, the
     // shrine slowly regrows it, one building at a time, from the center out.
     shrineRegrowth(city, player, dt, results);
+    cityGrowth(state, city, player, dt, results);
+    updateFires(state, city, powers, results);
   }
 
   updateRocks(state, dt, results);
+  updateStorms(state, results);
   return results;
 }
 
-// Advances a rebuilding building; announces it when it's whole again.
-function growBuilding(b, amount, player, results) {
+// Advances a rebuilding building; announces it when it's whole again
+// ('rebuilt', or 'grown' for a new building on an empty lot).
+function growBuilding(b, amount, player, results, type = 'rebuilt') {
   b.progress = Math.min(1, b.progress + amount);
   if (b.progress >= 1) {
     b.state = 'intact';
     b.progress = 1;
-    results.push({ type: 'rebuilt', playerId: player.id, buildingId: b.id, x: b.x, z: b.z });
+    results.push({ type, playerId: player.id, buildingId: b.id, x: b.x, z: b.z });
   }
 }
 
 function shrineRegrowth(city, player, dt, results) {
   const s = CONFIG.shrine;
-  let intact = 0;
-  for (const b of city.buildings) if (b.state === 'intact') intact++;
-  if (intact >= city.buildings.length * s.regrowBelowIntact) return;
+  let intact = 0, built = 0;
+  for (const b of city.buildings) {
+    if (!isBuilt(b)) continue;
+    built++;
+    if (b.state === 'intact') intact++;
+  }
+  if (intact >= built * s.regrowBelowIntact) return;
 
   // The broken building closest to the shrine.
   let nearest = null;
   let best = Infinity;
   for (const b of city.buildings) {
-    if (b.state === 'intact') continue;
+    if (!isBroken(b)) continue;
     const d = b.lx * b.lx + b.lz * b.lz;
     if (d < best) { best = d; nearest = b; }
   }

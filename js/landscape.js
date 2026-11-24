@@ -11,7 +11,7 @@
 // =============================================================
 
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
+import { CONFIG, cityOuterRadius } from './config.js';
 
 // ---------- Small smooth-noise helpers ----------
 function hash2(x, y) {
@@ -58,7 +58,7 @@ export function terrainHeight(x, z, cityCenters) {
   let flat = 1;
   for (const c of cityCenters) {
     const d = Math.hypot(x - c.x, z - c.z);
-    flat = Math.min(flat, smoothstep(w.cityRadius + 1, w.cityRadius + 9, d));
+    flat = Math.min(flat, smoothstep(cityOuterRadius() + 1, cityOuterRadius() + 9, d));
   }
   h *= flat;
   // The rim slopes down into the abyss.
@@ -89,7 +89,7 @@ export class Landscape {
 
   // Is (x, z) on (or right next to) a city platform?
   _nearCity(x, z, margin) {
-    const R = CONFIG.world.cityRadius;
+    const R = cityOuterRadius();
     return this.cityCenters.some((c) => Math.hypot(x - c.x, z - c.z) < R + margin);
   }
 
@@ -127,14 +127,14 @@ export class Landscape {
     this.cityCenters.forEach((c, k) => {
       const a = Math.atan2(c.z, c.x);
       const outward = [];
-      for (let r = ring + w.cityRadius + 1; r < ring + 95; r += 2) {
+      for (let r = ring + cityOuterRadius() + 1; r < ring + 95; r += 2) {
         const bend = wobble(r * 0.01, k + 10);
         const x = Math.cos(a + bend * 0.04) * r, z = Math.sin(a + bend * 0.04) * r;
         outward.push([x, z]);
       }
       roads.push(outward);
       const inward = [];
-      for (let r = ring - w.cityRadius - 1; r > w.abyssRadius + 1; r -= 1) {
+      for (let r = ring - cityOuterRadius() - 1; r > w.abyssRadius + 1; r -= 1) {
         inward.push([Math.cos(a) * r, Math.sin(a) * r]);
       }
       roads.push(inward);

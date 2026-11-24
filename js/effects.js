@@ -14,14 +14,23 @@
 // =============================================================
 
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
-import { chargeProgress, powerSettings } from './rules.js';
+import { CONFIG, cityOuterRadius } from './config.js';
+import { chargeProgress, stormProgress, powerSettings } from './rules.js';
 
 const CRIMSON = new THREE.Color().setRGB(3.2, 0.25, 0.18);
 const GOLD = new THREE.Color().setRGB(2.4, 1.6, 0.55);
 const ASH = new THREE.Color(0x8d8580);
 const SMOKE = new THREE.Color(0x6a6060);
 const DARK_SMOKE = new THREE.Color(0x4a4040);
+const ORB_LIGHT = new THREE.Color(0xff2a1a);
+const VIOLET = new THREE.Color().setRGB(1.4, 0.5, 2.4);   // the Comet Storm's color
+const STORM_LIGHT = new THREE.Color(0xa060ff);
+const FLAME = new THREE.Color().setRGB(3, 1.1, 0.25);
+const DEEP_FLAME = new THREE.Color().setRGB(2.4, 0.45, 0.1);
+const STEAM = new THREE.Color(0xc8c4c0);
+const COMET_HEAD = new THREE.Color().setRGB(4, 2.2, 1.2);
+const COMET_TAIL = new THREE.Color().setRGB(2.2, 0.8, 1.6);
+const NURTURE_LIGHT = new THREE.Color(0xffc46a);
 const WHITE_SPARK = new THREE.Color().setRGB(2.5, 2.2, 2);
 const HOT_CRATER = new THREE.Color().setRGB(3.2, 1.1, 0.3);     // freshly burnt ground
 const COLD_CRATER = new THREE.Color().setRGB(0.03, 0.02, 0.02); // ...once it has cooled
@@ -95,6 +104,8 @@ class ParticlePool {
     this.pos[k] = o.x; this.pos[k + 1] = o.y; this.pos[k + 2] = o.z;
     this.vel[k] = o.vx || 0; this.vel[k + 1] = o.vy || 0; this.vel[k + 2] = o.vz || 0;
     this.col[k] = o.color.r; this.col[k + 1] = o.color.g; this.col[k + 2] = o.color.b;
+    this.colorsChanged = true;
+    this.alive = true;
     this.life[i] = 0;
     this.maxLife[i] = o.life;
     this.size0[i] = o.size;
@@ -106,11 +117,16 @@ class ParticlePool {
 
   update(dt, scale) {
     this.uniforms.uScale.value = scale;
+    // Nothing alive: nothing to move, upload or draw.
+    if (!this.alive) { this.points.visible = false; return; }
+    this.points.visible = true;
+    let anyAlive = false;
     for (let i = 0; i < this.max; i++) {
       if (this.maxLife[i] <= 0) continue;
       this.life[i] += dt;
       const t = this.life[i] / this.maxLife[i];
       if (t >= 1) { this.maxLife[i] = 0; this.alpha[i] = 0; this.size[i] = 0; continue; }
+      anyAlive = true;
       const k = i * 3;
       const damp = Math.exp(-this.drag[i] * dt);
       this.vel[k] *= damp; this.vel[k + 1] = this.vel[k + 1] * damp - this.gravity[i] * dt; this.vel[k + 2] *= damp;
@@ -120,7 +136,9 @@ class ParticlePool {
       this.alpha[i] = this.alpha0[i] * Math.min(1, t * 8) * (1 - t);
     }
     const attrs = this.points.geometry.attributes;
-    attrs.position.needsUpdate = attrs.aColor.needsUpdate = attrs.aSize.needsUpdate = attrs.aAlpha.needsUpdate = true;
+    attrs.position.needsUpdate = attrs.aSize.needsUpdate = attrs.aAlpha.needsUpdate = true;
+    if (this.colorsChanged) { attrs.aColor.needsUpdate = true; this.colorsChanged = false; }
+    this.alive = anyAlive; // (one last upload above hides the particles that just died)
   }
 }
 
@@ -278,7 +296,7 @@ export class Effects {
   _makePlayerVisuals(player, state) {
     const city = state.cities[player.id];
     const color = new THREE.Color(player.color);
-    const R = CONFIG.world.cityRadius;
+    const R = cityOuterRadius(); // the city plus its growth ring
     const v = {};
 
     // Charge orb: crimson shell + white-hot core + red light.
@@ -292,7 +310,10 @@ export class Effects {
     );
     v.orb.add(v.orbCore);
     v.orb.visible = false;
-    v.orbLight = new THREE.PointLight(0xff2a1a, 0, 0, 2);
+    // ONE light per god, used for the charge orb (red) OR the nurture glow
+    // (gold); a god can't do both at once. (Every light costs something on
+    // every pixel, even when dark, so the scene keeps as few as possible.)
+    v.handLight = new THREE.PointLight(0xff2a1a, 0, 0, 2);
 
     // Dark cloud that gathers over the city under threat.
     v.cloud = new THREE.Mesh(
@@ -334,7 +355,7 @@ export class Effects {
       uOpacity: { value: 0 }, uFlare: { value: 0 }, uCrack: { value: 0 }, uTime: { value: 0 },
     };
     v.dome = new THREE.Mesh(
-      new THREE.SphereGeometry(R + 3, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.SphereGeometry(R + 1.5, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2),
       new THREE.ShaderMaterial({
         uniforms: v.domeUniforms, vertexShader: BEAM_VERTEX, fragmentShader: DOME_FRAGMENT,
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -358,12 +379,11 @@ export class Effects {
     );
     v.beam.visible = false;
     v.beamLevel = 0;
-    v.nurtureLight = new THREE.PointLight(0xffc46a, 0, 0, 2);
 
     v.lastOrb = new THREE.Vector3(city.centerX, CONFIG.hand.hoverHeight, city.centerZ);
     v.lastHand = new THREE.Vector3(city.centerX, CONFIG.hand.hoverHeight, city.centerZ);
 
-    for (const obj of [v.orb, v.orbLight, v.cloud, v.warnRing, v.aimRing, v.aimFill, v.dome, v.beam, v.nurtureLight]) this.scene.add(obj);
+    for (const obj of [v.orb, v.handLight, v.cloud, v.warnRing, v.aimRing, v.aimFill, v.dome, v.beam]) this.scene.add(obj);
     return v;
   }
 
@@ -478,6 +498,60 @@ export class Effects {
           this.audio.startCharge(r.playerId, powerSettings(player).chargeTime, place);
           break;
         }
+        case 'stormCharging': {
+          const place = v ? this._place(v.lastHand.x, v.lastHand.z, isLocal ? 1 : null) : undefined;
+          this.audio.startCharge(r.playerId, CONFIG.storm.chargeTime, place);
+          break;
+        }
+        case 'stormUnleashed':
+          this.audio.stopCharge(r.playerId);
+          this._stormUnleashed(r);
+          break;
+        case 'cometFalling':
+          this._cometFalling(r);
+          break;
+        case 'cometImpact':
+          this._cometImpact(r);
+          break;
+        case 'rockIgnited':
+          this.audio.ignite(this._place(v ? v.lastHand.x : 0, v ? v.lastHand.z : 0, isLocal ? 1 : null));
+          if (v) this._burst(this._v.set(v.lastHand.x, CONFIG.hand.hoverHeight - CONFIG.rocks.holdBelowPalm, v.lastHand.z), 40, FLAME, 6, 0.6, this.glow, 0.6, -3);
+          break;
+        case 'fireSpread': {
+          const gy = Math.max(0, this.world.getGroundHeight(r.x, r.z));
+          this._burst(this._v.set(r.x, gy + 2, r.z), 18, FLAME, 4, 0.6, this.glow, 0.5, -2);
+          this.audio.crackle(this._place(r.x, r.z));
+          break;
+        }
+        case 'burntDown': {
+          const gy = Math.max(0, this.world.getGroundHeight(r.x, r.z));
+          this._burst(this._v.set(r.x, gy + 1.5, r.z), 30, DARK_SMOKE, 3, 2.2, this.dust, 2.5, -0.6);
+          this._burst(this._v.set(r.x, gy + 1.5, r.z), 25, DEEP_FLAME, 5, 1, this.glow, 0.4, 3);
+          this.audio.rockImpact(this._place(r.x, r.z), { harmless: true });
+          break;
+        }
+        case 'fireOut': {
+          const gy = Math.max(0, this.world.getGroundHeight(r.x, r.z));
+          this._burst(this._v.set(r.x, gy + 2, r.z), 30, STEAM, 2.5, 1.8, this.dust, 2, -1.2);
+          this.audio.hiss(this._place(r.x, r.z));
+          break;
+        }
+        case 'cityGrows': {
+          // Building stone piles up on the empty lot.
+          const gy = Math.max(0, this.world.getGroundHeight(r.x, r.z));
+          this._burst(this._v.set(r.x, gy + 0.5, r.z), 14, DARK_SMOKE, 2, 1.4, this.dust, 1.4, -0.2);
+          break;
+        }
+        case 'grown':
+          // A new building is finished: a soft golden glow.
+          this._burst(this._v.set(r.x, 3, r.z), 20, GOLD, 3, 1.4, this.glow, 0.5, -1.5);
+          if (isLocal) this.audio.chime();
+          break;
+        case 'finalPhase':
+          this.titan.setBurning(true);
+          this.audio.toll();
+          break;
+        case 'stormFizzle':
         case 'fizzle':
           if (v) {
             this._burst(v.lastOrb, 40, CRIMSON, 6, 0.8, this.glow);
@@ -559,6 +633,7 @@ export class Effects {
           this.rumbleTime = CONFIG.round.crumbleSeconds; // steady tremor while it falls
           break;
         case 'roundEnd':
+          this.titan.setBurning(false);
           this.audio.stopAll();
           this.audio.victory(r.winnerId === localId);
           break;
@@ -590,7 +665,7 @@ export class Effects {
     const city = state.cities[playerId];
     if (!v || !city) return;
     v.domeRise = 0;
-    const R = CONFIG.world.cityRadius + 3;
+    const R = cityOuterRadius() + 1.5;
     const ring = this._makeRing(v.domeUniforms.uColor.value);
     ring.position.set(city.centerX, CONFIG.world.plazaHeight + 0.15, city.centerZ);
     this._addTransient(ring, 0.8, (t) => {
@@ -605,7 +680,7 @@ export class Effects {
     const v = this.perPlayer.get(playerId);
     const city = state.cities[playerId];
     if (!v || !city) return;
-    const R = CONFIG.world.cityRadius + 3;
+    const R = cityOuterRadius() + 1.5;
     const color = v.domeUniforms.uColor.value;
     for (let i = 0; i < 140; i++) {
       // A random point on the dome's surface; shards fly outward from it.
@@ -725,6 +800,149 @@ export class Effects {
     this.audio.silence(fx.silenceSeconds);
   }
 
+  // Flames and smoke rise from every burning building; burning rocks trail fire.
+  _updateFires(dt, state, hands) {
+    for (const city of Object.values(state.cities)) {
+      for (const b of city.buildings) {
+        if (!b.fire) continue;
+        const top = CONFIG.world.plazaHeight + b.h * 0.7;
+        if (Math.random() < dt * 24) {
+          this.glow.spawn({
+            x: b.x + (Math.random() - 0.5) * b.w, y: CONFIG.world.plazaHeight + Math.random() * top, z: b.z + (Math.random() - 0.5) * b.d,
+            vx: (Math.random() - 0.5), vy: 3 + Math.random() * 3, vz: (Math.random() - 0.5),
+            life: 0.6 + Math.random() * 0.5, size: 0.7 + Math.random() * 0.5, endSize: 0.15,
+            color: Math.random() < 0.5 ? FLAME : DEEP_FLAME, gravity: -2, drag: 1,
+          });
+        }
+        if (Math.random() < dt * 5) {
+          this.dust.spawn({
+            x: b.x, y: top + 1, z: b.z, vx: (Math.random() - 0.5) * 0.6, vy: 2 + Math.random(), vz: (Math.random() - 0.5) * 0.6,
+            life: 2.5 + Math.random(), size: 1.2, endSize: 4.5, alpha: 0.5, color: DARK_SMOKE, gravity: -0.3, drag: 0.6,
+          });
+        }
+      }
+    }
+    for (const rock of state.rocks || []) {
+      if (!rock.fire || (rock.state !== 'held' && rock.state !== 'flying')) continue;
+      let x = rock.x, y = rock.y + CONFIG.rocks.size * 0.4, z = rock.z;
+      if (rock.state === 'held') {
+        const hand = hands.find((h) => h.playerId === rock.heldBy);
+        if (!hand) continue;
+        x = hand.worldX; z = hand.worldZ; y = CONFIG.hand.hoverHeight - CONFIG.rocks.holdBelowPalm;
+      }
+      const count = Math.ceil(dt * 50);
+      for (let i = 0; i < count; i++) {
+        this.glow.spawn({
+          x: x + (Math.random() - 0.5) * 1.6, y: y + (Math.random() - 0.5) * 1.6, z: z + (Math.random() - 0.5) * 1.6,
+          vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 2,
+          life: 0.35 + Math.random() * 0.3, size: 0.9, endSize: 0.2, color: Math.random() < 0.6 ? FLAME : DEEP_FLAME, gravity: -3, drag: 1.2,
+        });
+      }
+    }
+  }
+
+  // ---------- Comet Storm ----------
+
+  // The storm breaks: a swirling vortex of violet cloud gathers over the
+  // spot, a ring of light marks where the comets will fall, and thunder rolls.
+  _stormUnleashed(r) {
+    const S = CONFIG.storm;
+    const gy = Math.max(0, this.world.getGroundHeight(r.x, r.z));
+    const seconds = S.seconds + S.fallSeconds + 1.2;
+
+    const vortex = new THREE.Mesh(
+      new THREE.PlaneGeometry(r.radius * 4, r.radius * 4),
+      new THREE.MeshBasicMaterial({ map: this.cloudTexture, color: 0x2a0f40, transparent: true, opacity: 0, depthWrite: false, fog: false })
+    );
+    vortex.rotation.x = -Math.PI / 2;
+    vortex.position.set(r.x, 42, r.z);
+    vortex.renderOrder = 2;
+    this._addTransient(vortex, seconds, (t) => {
+      vortex.rotation.z = t * 6;
+      vortex.material.opacity = Math.min(1, t * 8) * Math.min(1, (1 - t) * 4) * 0.85;
+    });
+
+    const ring = this._makeRing(VIOLET);
+    ring.position.set(r.x, gy + 0.25, r.z);
+    this._addTransient(ring, seconds, (t) => {
+      ring.scale.setScalar(r.radius * (1 + 0.03 * Math.sin(t * 40)));
+      ring.material.opacity = Math.min(1, t * 6) * Math.min(1, (1 - t) * 4) * 0.7;
+    });
+
+    this.flash = Math.max(this.flash, 0.2);
+    this.audio.stormUnleash(this._place(r.x, r.z));
+  }
+
+  // One comet streaks down from the vortex: a white-hot head with a violet tail.
+  _cometFalling(r) {
+    const fall = r.fall;
+    const gy = Math.max(0, this.world.getGroundHeight(r.x, r.z));
+    // It comes in at a slant, from a random side.
+    const a = Math.random() * Math.PI * 2;
+    const from = new THREE.Vector3(r.x + Math.cos(a) * 16, 70, r.z + Math.sin(a) * 16);
+    const to = new THREE.Vector3(r.x, gy + 0.5, r.z);
+    const dir = to.clone().sub(from).normalize();
+
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.9, 12, 8),
+      new THREE.MeshBasicMaterial({ color: COMET_HEAD, fog: false })
+    );
+    const tail = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.15, 0.9, 1, 10, 1, true).translate(0, -0.5, 0), // its tip is at the head
+      new THREE.MeshBasicMaterial({ color: COMET_TAIL, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })
+    );
+    tail.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().negate()); // stretches back up the path
+    const here = new THREE.Vector3();
+    this._addTransient(head, fall, (t) => {
+      here.copy(from).lerp(to, t);
+      head.position.copy(here);
+      if (Math.random() < 0.7) {
+        this.glow.spawn({
+          x: here.x, y: here.y, z: here.z, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, vz: (Math.random() - 0.5) * 2,
+          life: 0.5, size: 0.7, endSize: 0.1, color: COMET_TAIL, gravity: 0, drag: 1,
+        });
+      }
+    });
+    this._addTransient(tail, fall, (t) => {
+      tail.position.copy(from).lerp(to, t);
+      tail.scale.set(1, 6 + t * 10, 1);
+    });
+    this.audio.cometFall(this._place(r.x, r.z), fall);
+  }
+
+  // A comet lands: a small fiery impact and a scorch mark (sparks off a shield).
+  _cometImpact(r) {
+    const groundY = Math.max(0, this.world.getGroundHeight(r.x, r.z));
+    const place = this._place(r.x, r.z);
+    const at = this._v.set(r.x, groundY + 0.6, r.z);
+    if (r.blocked) {
+      const defender = this.perPlayer.get(r.targetId);
+      if (defender) defender.domeUniforms.uFlare.value = Math.max(defender.domeUniforms.uFlare.value, 0.5);
+      this._burst(this._v.set(r.x, cityOuterRadius() * 0.8, r.z), 30, WHITE_SPARK, 9, 0.7, this.glow, 0.4, 6);
+    } else {
+      if (r.shieldBroken && r.targetId) this._shatter(r.targetId, this.state);
+      this._burst(at, 40, FLAME, 9, 0.9, this.glow, 0.5, 6);
+      this._burst(at, 25, COMET_TAIL, 7, 0.7, this.glow, 0.4, 4);
+      this._burst(at, 30, DARK_SMOKE, 4, 1.8, this.dust, 2, -0.3);
+      const ring = this._makeRing(0xd090ff);
+      ring.position.set(r.x, groundY + 0.3, r.z);
+      this._addTransient(ring, 0.6, (t) => {
+        ring.scale.setScalar(1 + t * r.radius * 3);
+        ring.material.opacity = (1 - t) * 1.1;
+      });
+      if (r.targetId) {
+        const scorch = this._makeScorch(r.radius);
+        scorch.position.set(r.x, groundY + 0.07, r.z);
+        this._addTransient(scorch, CONFIG.effects.scorchSeconds * 0.6, (t) => {
+          scorch.material.color.copy(HOT_CRATER).lerp(COLD_CRATER, Math.min(1, Math.pow(t * 4, 0.6)));
+          scorch.material.opacity = Math.min(1, t * 40) * (t < 0.75 ? 1 : (1 - t) / 0.25);
+        });
+      }
+      this.impactShake = Math.max(this.impactShake, CONFIG.effects.impactShake * 0.3 * (0.4 + 0.6 * place.near));
+    }
+    this.audio.rockImpact(place, { blocked: r.blocked, ruined: r.ruined.length });
+  }
+
   // A thrown rock comes down: a smaller cousin of the strike's impact.
   _rockImpact(r) {
     const groundY = Math.max(0, this.world.getGroundHeight(r.x, r.z));
@@ -763,6 +981,11 @@ export class Effects {
         this.impactShake = Math.max(this.impactShake, CONFIG.effects.impactShake * 0.35 * (0.4 + 0.6 * place.near));
       }
     }
+    // A fireball bursts into flame wherever it lands.
+    if (r.fire) {
+      this._burst(this._v.set(r.x, groundY + 1, r.z), 70, FLAME, 10, 0.9, this.glow, 0.7, 2);
+      this.audio.ignite(place);
+    }
     this.audio.rockImpact(place, { blocked: r.blocked, ruined: r.ruined.length, harmless: r.harmless });
   }
 
@@ -781,10 +1004,15 @@ export class Effects {
       const hand = hands.find((h) => h.playerId === player.id);
       if (hand) v.lastHand.set(hand.worldX, hover, hand.worldZ);
 
-      // ----- Charge orb + warning over the target -----
-      const charge = powers.charge;
+      // ----- Charge orb (crimson for a strike, violet for a Comet Storm) -----
+      const charge = powers.charge || powers.storm;
       if (charge && hand) {
-        const p = chargeProgress(state, player.id);
+        const isStorm = !powers.charge;
+        const tint = isStorm ? VIOLET : CRIMSON;
+        v.orb.material.color.copy(tint);
+        v.aimRing.material.color.copy(tint);
+        v.aimFill.material.color.copy(tint);
+        const p = isStorm ? stormProgress(state, player.id) : chargeProgress(state, player.id);
         const full = p >= 1;
         const pulse = full ? 1 + Math.sin(time * 14) * 0.08 : 1;
         v.orb.visible = true;
@@ -792,11 +1020,12 @@ export class Effects {
         v.orb.scale.setScalar((0.3 + p * 2.1) * pulse);
         v.orb.position.x += (Math.random() - 0.5) * p * 0.15;
         v.lastOrb.copy(v.orb.position);
-        v.orbLight.position.copy(v.orb.position);
-        v.orbLight.intensity = 260 * p;
+        v.handLight.position.copy(v.orb.position);
+        v.handLight.color.copy(isStorm ? STORM_LIGHT : ORB_LIGHT);
+        v.handLight.intensity = 260 * p;
         chargeShake = Math.max(chargeShake, fx.chargeShake * p);
         // The aim marker on the ground below the hand.
-        const radius = powerSettings(player).strikeRadius;
+        const radius = isStorm ? CONFIG.storm.radius : powerSettings(player).strikeRadius;
         const gy = Math.max(0, this.world.getGroundHeight(hand.worldX, hand.worldZ)) + 0.12;
         v.aimRing.visible = v.aimFill.visible = true;
         v.aimRing.position.set(hand.worldX, gy, hand.worldZ);
@@ -817,12 +1046,12 @@ export class Effects {
           this.glow.spawn({
             x: o.x + dir.x * dist, y: o.y + dir.y * dist * 0.6, z: o.z + dir.z * dist,
             vx: -dir.x * dist * 1.6 + tx, vy: -dir.y * dist, vz: -dir.z * dist * 1.6 + tz,
-            life: 0.55, size: 0.3 + Math.random() * 0.3, endSize: 0.1, color: CRIMSON, alpha: 0.6 + p * 0.4,
+            life: 0.55, size: 0.3 + Math.random() * 0.3, endSize: 0.1, color: tint, alpha: 0.6 + p * 0.4,
           });
         }
       } else {
         v.orb.visible = false;
-        v.orbLight.intensity = 0;
+        v.handLight.intensity = 0;
         v.aimRing.visible = v.aimFill.visible = false;
       }
 
@@ -845,11 +1074,11 @@ export class Effects {
       v.beam.visible = v.beamLevel > 0.01;
       v.beamUniforms.uOpacity.value = v.beamLevel;
       v.beamUniforms.uTime.value = time * 0.2;
-      v.nurtureLight.intensity = 140 * v.beamLevel;
+      const charging = !!(charge && hand);
       if (nurture) {
         const gy = Math.max(0, this.world.getGroundHeight(nurture.x, nurture.z));
         v.beam.position.set(nurture.x, gy, nurture.z);
-        v.nurtureLight.position.set(nurture.x, gy + 4, nurture.z);
+        if (!charging) v.handLight.position.set(nurture.x, gy + 4, nurture.z);
         // Golden motes rising from the streets.
         if (Math.random() < dt * 30) {
           const a = Math.random() * Math.PI * 2;
@@ -860,16 +1089,27 @@ export class Effects {
           });
         }
       }
+      // When not charging, the god's light is the nurture glow (it fades
+      // out together with the golden beam, at the last nurtured spot).
+      if (!charging) {
+        v.handLight.color.copy(NURTURE_LIGHT);
+        v.handLight.intensity = 140 * v.beamLevel;
+      }
     }
 
     // ----- Sky darkens over any city that a charge is aimed at -----
     const threatened = new Map();
     for (const player of state.players) {
-      const charge = state.powers[player.id].charge;
+      const { charge, storm } = state.powers[player.id];
       if (charge && charge.targetId) {
         threatened.set(charge.targetId, Math.max(threatened.get(charge.targetId) || 0, chargeProgress(state, player.id)));
       }
+      if (storm && storm.targetId) {
+        threatened.set(storm.targetId, Math.max(threatened.get(storm.targetId) || 0, stormProgress(state, player.id)));
+      }
     }
+    // A storm that is raining keeps the sky dark over its target.
+    for (const s of state.storms || []) if (s.targetId) threatened.set(s.targetId, 1);
     for (const [id, v] of this.perPlayer) {
       const goal = threatened.get(id) || 0;
       v.cloudLevel += (goal - v.cloudLevel) * (1 - Math.exp(-(goal > v.cloudLevel ? 8 : 1.5) * dt));
@@ -879,6 +1119,9 @@ export class Effects {
     }
     // ...and if it's YOUR city, a warning throb grows as the strike charges.
     this.audio.setWarning(threatened.get(this.localId) || 0);
+
+    // ----- Fire: burning buildings and burning rocks -----
+    this._updateFires(dt, state, hands);
 
     // ----- Things scheduled for a moment later -----
     if (this.pending.length) {

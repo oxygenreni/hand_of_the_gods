@@ -35,7 +35,11 @@ export const CONFIG = {
 
   // ---------- Rounds ----------
   round: {
-    lengthSeconds: 180,         // 3-minute rounds
+    lengthSeconds: 150,         // 2½-minute rounds
+    // THE LAST RITES: the final seconds of a round, when the sky burns and
+    // every miracle costs less, so rounds build to a climax.
+    finalSeconds: 30,
+    finalCostFactor: 0.5,       // miracles cost this × their price (0.5 = half)
     victorySeconds: 5,          // how long the victory message shows
     crumbleSeconds: 4,          // the world crumbling to ash
     regrowSeconds: 5,           // all cities regrowing for the next round
@@ -58,6 +62,9 @@ export const CONFIG = {
       nurtureWhenDamaged: 4,      // starts nurturing at this many damaged buildings
       rockCooldown: [14, 22],     // seconds between its rock throws
       rockAimError: 8,            // how far its rocks can miss
+      fireballChance: 0.25,       // chance it waits for a rock to ignite before throwing
+      stormChance: 0.3,           // chance it summons a Comet Storm when it's ready and can afford it
+      stormReserve: 50,           // keeps this much belief after paying for a storm
     },
     normal: {
       shieldTiming: [-0.5, 0.7],
@@ -69,6 +76,9 @@ export const CONFIG = {
       nurtureWhenDamaged: 3,
       rockCooldown: [8, 14],
       rockAimError: 5,
+      fireballChance: 0.5,
+      stormChance: 0.6,
+      stormReserve: 20,
     },
   },
 
@@ -96,12 +106,39 @@ export const CONFIG = {
     damagedStartProgress: 0.6,  // a damaged building starts rebuilding from here
     // AIMING
     shrineRadius: 4.5,          // webcam: open palm held still this close to your shrine = shield
-    targetMargin: 2,            // how far outside a city still counts as "over" it
+    targetMargin: 2,            // how far outside a city (and its growth ring) still counts as "over" it
     // Separate values for webcam players (see "Balance notes" in the spec).
     webcam: {
       strikeRadius: 7.5,
       chargeTime: 2.3,
     },
+  },
+
+  // ---------- Fire (fireballs set buildings alight) ----------
+  fire: {
+    igniteSeconds: 1.2,         // hold a rock this long and it catches fire (a fireball)
+    fireballCost: 15,           // belief, paid when a burning rock is thrown
+    fireballRadiusScale: 1.3,   // a fireball's impact is this much bigger than a rock's
+    igniteRadius: 1.3,          // buildings within impact radius × this catch fire
+    burnSeconds: 3.5,           // a burning building collapses after this long...
+    spreadChance: 0.5,          // ...and each second it may set a neighbour alight
+    spreadRadius: 4,            // how close a neighbour must be to catch
+    maxGenerations: 2,          // how many times fire can jump on (so it can't take a whole city)
+    // Resting your hand over a fire in your own city (nurture) puts it out.
+  },
+
+  // ---------- Comet Storm (the ultimate miracle) ----------
+  storm: {
+    cost: 80,                   // belief, paid when it's unleashed
+    chargeTime: 1.5,            // seconds of summoning before it's ready
+    cooldown: 45,               // seconds before it can be summoned again
+    firstReadyAt: 20,           // ...and not before this many seconds into a round
+    comets: 16,                 // comets per storm
+    seconds: 4,                 // the comets fall over this long
+    radius: 11,                 // they land anywhere within this circle
+    cometRadius: 3.2,           // buildings this close to a comet are ruined
+    fallSeconds: 0.8,           // how long a comet takes to fall from the sky
+    hitCost: 4,                 // belief a shield loses per comet it stops
   },
 
   // ---------- Rocks (pick up and throw) ----------
@@ -209,6 +246,13 @@ export const CONFIG = {
     ringRoadRadius: 10,         // the circular street
     ringRoadHalfWidth: 0.9,
     radialStreets: 6,           // streets running out from the shrine
+    // GROWTH: a healthy city slowly builds on empty lots in a ring around its edge.
+    growthLots: 24,             // lots waiting around each city
+    growthRing: 4.5,            // how wide that ring is (beyond the city's edge)
+    growthInterval: 6,          // seconds between new buildings
+    growthHealth: 0.9,          // grows only while this share of its buildings stands...
+    growthCalm: 10,             // ...and nothing has been hit for this many seconds
+    growthSpeed: 0.25,          // build progress per second (1 = finished)
     streetHalfWidth: 0.9,
     colorTint: 0.18,            // 0 = grey stone, 1 = fully owner-colored
     windowLitChance: 0.38,      // fraction of windows that glow
@@ -239,7 +283,7 @@ export const CONFIG = {
     tiltDown: 0.22,             // fingers droop toward the ground (radians)
     followSpeed: 8,             // how quickly the hand catches the cursor
     poseBlendSpeed: 6,          // how quickly poses morph into each other
-    reachPadding: 12,           // extra reach beyond the outermost city
+    reachPadding: 16,           // extra reach beyond the outermost city (and its growth ring)
     breathingAmount: 0.012,     // idle "breathing" motion
     breathingSpeed: 1.1,
     bankAmount: 0.012,          // hand tilts when moving sideways
@@ -310,6 +354,11 @@ export const CONFIG = {
     handednessThreshold: 0.2,   // below this the hand is seen edge-on and keeps its last side (0..1)
 
     previewOnStart: true,       // show the small camera preview at first (C toggles)
+
+    // GESTURE RECORDER (for tuning): G shows the live numbers on the preview;
+    // keys 1–6 record a gesture and download it as a small file of numbers.
+    recordSeconds: 2,
+    recordLabels: { 1: 'open', 2: 'fist', 3: 'point', 4: 'two', 5: 'relaxed', 6: 'other' },
   },
 
   // ---------- Camera ----------
@@ -332,6 +381,17 @@ export const CONFIG = {
     bloomThreshold: 0.82,
     exposure: 1.1,
     shadowMapSize: 2048,
-    maxPixelRatio: 1.75,        // lower this if the game runs slowly
+    maxPixelRatio: 1.75,        // sharpest resolution used (× your screen's pixels)
+    // AUTOMATIC RESOLUTION: if the game runs slower than `targetFps`, it
+    // draws fewer pixels (in small steps, down to `minPixelRatio`).
+    adaptiveResolution: true,
+    targetFps: 50,
+    minPixelRatio: 0.75,
   },
 };
+
+// The full radius of a city including the ring of lots it can grow into.
+// (Used for aiming, the stone platform, the shield dome and more.)
+export function cityOuterRadius() {
+  return CONFIG.world.cityRadius + CONFIG.city.growthRing;
+}

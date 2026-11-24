@@ -9,6 +9,8 @@
 //     grab   — webcam: fist     · mouse: left click / E → grab a rock under the
 //              hand; letting go throws it with your hand's momentum
 //              (the mouse sends both: over a rock it grabs, elsewhere it charges)
+//     storm  — webcam: two fingers · mouse: T / middle button → summon a
+//              Comet Storm, release when ready → it rains on the spot below
 //     shield — right click / SPACE                  → raise a shield burst
 //     palm   — webcam: open palm held still over your own city
 //              (over your shrine = shield, elsewhere = nurture)
@@ -22,12 +24,12 @@
 // released, hand moved while nurturing), so it never spams the rules.
 // =============================================================
 
-import { CONFIG } from './config.js';
-import { chargeProgress, rockUnder } from './rules.js';
+import { CONFIG, cityOuterRadius } from './config.js';
+import { chargeProgress, stormProgress, rockUnder, isBroken } from './rules.js';
 
-// Is anything broken within `radius` of (x, z) in this city?
+// Is anything broken (or burning) within `radius` of (x, z) in this city?
 function damageNear(city, x, z, radius) {
-  return city.buildings.some((b) => b.state !== 'intact' && Math.hypot(b.x - x, b.z - z) <= radius);
+  return city.buildings.some((b) => (isBroken(b) || b.fire) && Math.hypot(b.x - x, b.z - z) <= radius);
 }
 
 export class Powers {
@@ -51,16 +53,18 @@ export class Powers {
     const z = hand.worldZ;
     this._trackVelocity(state.time, x, z);
     const overShrine = Math.hypot(x - city.shrine.x, z - city.shrine.z) < p.shrineRadius;
-    const overOwnCity = Math.hypot(x - city.centerX, z - city.centerZ) < CONFIG.world.cityRadius + 1;
+    const overOwnCity = Math.hypot(x - city.centerX, z - city.centerZ) < cityOuterRadius() + 1;
 
     // ----- What does the player want? -----
+    // A storm being summoned takes over the hand: nothing else at the same time.
+    const wantStorm = !!intent.storm && (this.wasStorm || (!powers.charge && !powers.holding));
     // "Active" = a strike or grab button / gesture is being held.
-    const wantCharge = !!intent.strike || !!intent.grab;
-    const wantShield = !wantCharge && (!!intent.shield || (!!intent.palm && overShrine));
+    const wantCharge = !wantStorm && (!!intent.strike || !!intent.grab);
+    const wantShield = !wantCharge && !wantStorm && (!!intent.shield || (!!intent.palm && overShrine));
     // Nurture: a resting hand over damage in your own city. While it's on,
     // it keeps going a little further out, so it doesn't flicker at the edge.
     const reach = p.nurtureRadius * (this.wasNurturing ? 1.25 : 1);
-    const wantNurture = !wantCharge && !wantShield && (!!intent.rest || !!intent.palm) &&
+    const wantNurture = !wantCharge && !wantShield && !wantStorm && (!!intent.rest || !!intent.palm) &&
       overOwnCity && damageNear(city, x, z, reach);
 
     // ----- Press: grab a rock if one is under the hand, otherwise charge -----
@@ -99,6 +103,20 @@ export class Powers {
       }
     }
     this.wasCharging = wantCharge;
+
+    // ----- COMET STORM: press = start summoning, release = unleash or fizzle -----
+    if (wantStorm && !this.wasStorm) {
+      events.push({ type: 'stormStart', playerId: id, targetX: x, targetZ: z });
+    }
+    if (!wantStorm && this.wasStorm && powers.storm) {
+      if (stormProgress(state, id) >= 1) {
+        events.push({ type: 'storm', playerId: id, x, z });
+      } else {
+        events.push({ type: 'stormCancel', playerId: id });
+        hints.push('Released too early: hold until the storm has gathered.');
+      }
+    }
+    this.wasStorm = wantStorm;
 
     // ----- SHIELD: pressing raises a short burst (it drops by itself) -----
     if (wantShield && !this.wasShielding) {
@@ -160,7 +178,7 @@ export class Powers {
   // Call when the input mode changes or the round resets, so a held
   // button doesn't stay "stuck".
   reset() {
-    this.wasCharging = this.wasShielding = this.wasNurturing = false;
+    this.wasCharging = this.wasShielding = this.wasNurturing = this.wasStorm = false;
     this.grabbing = false;
     this.samples = [];
     this.lastNurtureX = 0;

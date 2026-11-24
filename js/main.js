@@ -19,7 +19,7 @@ import { TitanHandRenderer } from './titanHand.js';
 import { InputManager } from './input/inputManager.js';
 import { UI } from './ui.js';
 import { createSinglePlayerState, getLocalPlayer } from './gameState.js';
-import { applyEvent, tick, shieldCooldownLeft } from './rules.js';
+import { applyEvent, tick, shieldCooldownLeft, stormCooldownLeft, costFactor } from './rules.js';
 import { Powers } from './powers.js';
 import { Effects } from './effects.js';
 import { SoundEngine } from './audio.js';
@@ -38,6 +38,7 @@ const FAIL_MESSAGES = {
   noBelief: 'Your worshippers have no more belief to give.',
   ownCity: 'You cannot strike your own city.',
   cooldown: 'Your shield is still gathering strength.',
+  stormCooldown: 'The heavens are not ready for another storm.',
 };
 
 function init() {
@@ -102,6 +103,11 @@ function init() {
   window.addEventListener('keydown', (e) => {
     if (!started || e.repeat) return;
     if (e.code === 'KeyH') ui.toggleHelp();
+    if (e.code === 'KeyP') ui.togglePerf();
+    // Gesture recorder (webcam): G = live numbers, 1–6 = record a gesture.
+    if (e.code === 'KeyG') input.toggleGestureNumbers();
+    const digit = e.code.startsWith('Digit') ? e.code.slice(5) : null;
+    if (digit && CONFIG.webcam.recordLabels[digit]) input.recordGesture(CONFIG.webcam.recordLabels[digit]);
     if (e.code === 'KeyC') input.togglePreview();
     if (e.code === 'KeyM' && !input.switching) {
       input.toggleMode().then(() => {
@@ -121,6 +127,9 @@ function init() {
         if (r.playerId === localPlayer.id) ui.showMessage(FAIL_MESSAGES[r.reason] || 'The power fails.', 2.5);
       }
       if (r.type === 'strike') announceStrike(r);
+      if (r.type === 'finalPhase') ui.showMessage('The last rites: the sky burns, and every miracle costs half.', 4);
+      if (r.type === 'stormCharging' && r.targetId === localPlayer.id) ui.showMessage('A Comet Storm gathers over your city!', 2.5);
+      if (r.type === 'rockIgnited' && r.playerId === localPlayer.id) ui.showMessage('The rock catches fire. Throw it!', 2);
       if (r.type === 'roundEnd') ui.showVictory(r, localPlayer.id);
       if (r.type === 'newRound') startNewWorld();
       if (r.type === 'roundStart') ui.showMessage(`Round ${r.number}. A new age begins.`, 3);
@@ -186,8 +195,15 @@ function init() {
     rocks.update(gameState, handList, localPlayer.id, gameState.players, dt, time, powers.handVelocity());
     effects.update(dt, time, gameState, handList);
     ui.updateBeliefBars(gameState.players, CONFIG.belief.barScale, gameState);
-    if (started) ui.updateMiracles(gameState, localPlayer.id, shieldCooldownLeft(gameState, localPlayer.id));
+    if (started) {
+      ui.updateMiracles(gameState, localPlayer.id, {
+        shieldWait: shieldCooldownLeft(gameState, localPlayer.id),
+        stormWait: stormCooldownLeft(gameState, localPlayer.id),
+        factor: costFactor(gameState),
+      });
+    }
     ui.updateTimer(gameState.round, gameState.phase);
+    ui.updatePerf(titan.perf.fps, titan.pixelRatio);
     titan.update(dt, time);
     titan.render();
   });

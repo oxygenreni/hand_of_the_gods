@@ -14,6 +14,8 @@ import { CONFIG } from './config.js';
 // Colors of the sky near the horizon. The fog uses the same color so
 // distant things melt seamlessly into the sky.
 const HORIZON = new THREE.Color().setRGB(0.16, 0.07, 0.045);
+// ...and during the LAST RITES, a sky on fire.
+const BURNING_HORIZON = new THREE.Color().setRGB(0.3, 0.06, 0.03);
 
 export class TitanScene {
   constructor(container) {
@@ -22,7 +24,8 @@ export class TitanScene {
     // ---------- Renderer ----------
     // (Throws an error if WebGL is unavailable; main.js catches it.)
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, atmo.maxPixelRatio));
+    this.pixelRatio = Math.min(window.devicePixelRatio, atmo.maxPixelRatio);
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -44,6 +47,8 @@ export class TitanScene {
     this.cameraTarget = new THREE.Vector3();
     this.shakeAmount = 0; // used by strikes in Stage 2
     this.setCameraFacing(Math.PI / 2);
+    this.burn = 0;
+    this.burnTarget = 0;
 
     this._buildLights();
     this._buildSky();
@@ -51,7 +56,57 @@ export class TitanScene {
     this._buildAsh();
     this._buildPostProcessing();
 
+    // Frame-rate bookkeeping for the automatic resolution (see _adaptResolution).
+    this.perf = { fps: 60, frames: 0, since: performance.now(), last: performance.now(), slow: 0, ceiling: this.pixelRatio };
+
     window.addEventListener('resize', () => this.resize());
+  }
+
+  // ---------- Automatic resolution ----------
+  // Once a second, look at the frame rate. Two slow seconds in a row → draw
+  // fewer pixels. It only climbs back up to levels that ran smoothly before
+  // (the "ceiling" drops each time a level proves too slow), so it settles
+  // instead of flickering between two resolutions.
+  _adaptResolution() {
+    const atmo = CONFIG.atmosphere;
+    const p = this.perf;
+    const now = performance.now();
+    // A long gap means the tab was hidden: start measuring afresh.
+    if (now - p.last > 250) { p.frames = 0; p.since = now; }
+    p.last = now;
+    p.frames++;
+    if (now - p.since < 1000) return;
+    p.fps = (p.frames * 1000) / (now - p.since);
+    p.frames = 0;
+    p.since = now;
+    if (!atmo.adaptiveResolution) return;
+
+    const step = 0.25;
+    if (p.fps < atmo.targetFps) {
+      p.slow++;
+      if (p.slow >= 2 && this.pixelRatio > atmo.minPixelRatio) {
+        p.ceiling = this.pixelRatio - step;
+        this.setPixelRatio(Math.max(atmo.minPixelRatio, this.pixelRatio - step));
+        p.slow = 0;
+      }
+    } else {
+      p.slow = 0;
+      if (p.fps > atmo.targetFps + 8 && this.pixelRatio < p.ceiling) {
+        this.setPixelRatio(Math.min(p.ceiling, this.pixelRatio + step));
+      }
+    }
+  }
+
+  // Turns the burning sky of the last rites on or off (it fades over a few seconds).
+  setBurning(on) {
+    this.burnTarget = on ? 1 : 0;
+    if (this.burn === undefined) this.burn = 0;
+  }
+
+  setPixelRatio(ratio) {
+    this.pixelRatio = ratio;
+    this.renderer.setPixelRatio(ratio);
+    this.composer.setPixelRatio(ratio); // also resizes the bloom's images
   }
 
   // Places the camera behind the city at `angle`, looking across the abyss,
@@ -118,6 +173,7 @@ export class TitanScene {
       uTime: { value: 0 },
       uHorizon: { value: HORIZON.clone() },
       uGlowDir: { value: new THREE.Vector3(0, 0.12, -1).normalize() },
+      uBurn: { value: 0 }, // 0 = normal, 1 = the last rites (the sky burns)
     };
     const material = new THREE.ShaderMaterial({
       uniforms: this.skyUniforms,
@@ -133,6 +189,7 @@ export class TitanScene {
         uniform float uTime;
         uniform vec3 uHorizon;
         uniform vec3 uGlowDir;
+        uniform float uBurn;
         varying vec3 vDir;
 
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -164,7 +221,9 @@ export class TitanScene {
 
           // A burning rupture in the sky behind the rival city.
           float g = max(dot(d, uGlowDir), 0.0);
-          col += vec3(1.0, 0.42, 0.14) * pow(g, 14.0) * 0.9;
+          col += vec3(1.0, 0.42, 0.14) * pow(g, 14.0 - uBurn * 9.0) * (0.9 + uBurn * 0.6);
+          // The last rites: the clouds themselves glow like embers.
+          col += vec3(0.5, 0.08, 0.02) * uBurn * smoothstep(0.35, 0.7, n) * smoothstep(-0.05, 0.4, h);
           col += vec3(0.55, 0.18, 0.07) * pow(g, 3.0) * 0.35;
           // Cloud edges catch the fire.
           col += vec3(0.8, 0.32, 0.1) * pow(g, 5.0) * smoothstep(0.45, 0.62, n) * 0.4;
@@ -327,6 +386,7 @@ export class TitanScene {
   // Called every frame.
   update(dt, time) {
     const cam = CONFIG.camera;
+    this._adaptResolution();
 
     // Slow, subtle cinematic drift (+ optional shake from strikes).
     const t = time * cam.driftSpeed;
@@ -342,7 +402,13 @@ export class TitanScene {
 
     this.skyUniforms.uTime.value = time;
     this.abyssUniforms.uTime.value = time;
-    this.abyssLight.intensity = 1600 * (0.9 + 0.1 * Math.sin(time * 1.3));
+    // The last rites: ease the sky, fog and abyss toward fire (and back).
+    this.burn += ((this.burnTarget || 0) - (this.burn || 0)) * (1 - Math.exp(-0.8 * dt));
+    this.skyUniforms.uBurn.value = this.burn;
+    this.scene.fog.color.copy(HORIZON).lerp(BURNING_HORIZON, this.burn);
+    this.scene.background.copy(this.scene.fog.color);
+    this.skyUniforms.uHorizon.value.copy(this.scene.fog.color);
+    this.abyssLight.intensity = 1600 * (0.9 + 0.1 * Math.sin(time * 1.3)) * (1 + this.burn * 0.6);
 
     // Ash drifts down and loops back to the top.
     const pos = this.ash.geometry.attributes.position.array;

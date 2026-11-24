@@ -13,6 +13,7 @@
 
 import { CONFIG } from './config.js';
 import { createGameState, randomSeed } from './gameState.js';
+import { inFinalPhase } from './rules.js';
 
 // The god with the most WORSHIPPERS (living people in their city) wins.
 // Belief is only the power you spend, so using miracles never costs
@@ -43,10 +44,16 @@ export class RoundManager {
     this.phaseTime += dt;
 
     switch (state.phase) {
-      case 'playing':
+      case 'playing': {
+        const wasFinal = inFinalPhase(state);
         state.round.timeLeft = Math.max(0, state.round.timeLeft - dt);
+        // The last rites begin: the sky burns, miracles cost less.
+        if (!wasFinal && inFinalPhase(state) && state.round.timeLeft > 0) {
+          results.push({ type: 'finalPhase', seconds: CONFIG.round.finalSeconds, factor: CONFIG.round.finalCostFactor });
+        }
         if (state.round.timeLeft <= 0) this._endRound(state, results);
         break;
+      }
 
       case 'victory':
         if (this.phaseTime >= r.victorySeconds) this._startCrumble(state, results);
@@ -71,13 +78,14 @@ export class RoundManager {
         const t = this.phaseTime / r.regrowSeconds;
         for (const city of Object.values(state.cities)) {
           for (const b of city.buildings) {
+            if (b.state === 'unbuilt') continue; // empty lots stay empty
             const distance = Math.hypot(b.lx, b.lz) / CONFIG.world.cityRadius;
             b.progress = Math.max(0, Math.min(1, t * 1.6 - distance * 0.5 - b.variant * 0.1));
           }
         }
         if (this.phaseTime >= r.regrowSeconds) {
           for (const city of Object.values(state.cities)) {
-            for (const b of city.buildings) { b.state = 'intact'; b.progress = 1; }
+            for (const b of city.buildings) if (b.state !== 'unbuilt') { b.state = 'intact'; b.progress = 1; }
           }
           state.phase = 'playing';
           this.phaseTime = 0;
@@ -100,6 +108,14 @@ export class RoundManager {
       powers.shield = false;
       powers.nurture = null;
       powers.holding = null;
+      if (powers.storm) results.push({ type: 'stormFizzle', playerId: player.id });
+      powers.storm = null;
+    }
+    // Storms and comets stop; fires go out.
+    state.storms = [];
+    state.comets = [];
+    for (const city of Object.values(state.cities)) {
+      for (const b of city.buildings) b.fire = null;
     }
     // Rocks in hands or in the air simply vanish (the next world has new ones).
     for (const rock of state.rocks || []) {
@@ -117,7 +133,7 @@ export class RoundManager {
     // Every standing building, in random order.
     this.crumbleQueue = [];
     for (const city of Object.values(state.cities)) {
-      for (const b of city.buildings) if (b.state !== 'ruined') this.crumbleQueue.push(b);
+      for (const b of city.buildings) if (b.state !== 'ruined' && b.state !== 'unbuilt') this.crumbleQueue.push(b);
     }
     for (let i = this.crumbleQueue.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -136,9 +152,11 @@ export class RoundManager {
     state.cities = fresh.cities;
     state.powers = fresh.powers;
     state.rocks = fresh.rocks;
+    state.storms = fresh.storms;
+    state.comets = fresh.comets;
     state.time = 0;
     for (const city of Object.values(state.cities)) {
-      for (const b of city.buildings) { b.state = 'rebuilding'; b.progress = 0; }
+      for (const b of city.buildings) if (b.state !== 'unbuilt') { b.state = 'rebuilding'; b.progress = 0; }
     }
     state.round.number += 1;
     state.round.timeLeft = CONFIG.round.lengthSeconds;

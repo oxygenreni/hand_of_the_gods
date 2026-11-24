@@ -3,7 +3,9 @@
 // brutalist blocks), their glowing windows, rubble, and the shrine.
 //
 // It only READS the city state. Each building's `state`
-// ("intact" | "damaged" | "ruined" | "rebuilding") decides how it looks.
+// ("intact" | "damaged" | "ruined" | "rebuilding" | "unbuilt") decides how
+// it looks. An "unbuilt" lot is invisible until the city grows onto it;
+// a new building then rises out of a pile of building stone.
 // All buildings of one kind are drawn together with "instancing",
 // which is far faster than one object per building.
 // =============================================================
@@ -99,6 +101,7 @@ function visualFor(b) {
   switch (b.state) {
     case 'damaged':    return { height: 0.72, lit: 0.25, dark: 0.6, tilt: 0.12, rubble: 0.5 };
     case 'ruined':     return { height: 0, lit: 0, dark: 0.35, tilt: 0, rubble: 1 };
+    case 'unbuilt':    return { height: 0, lit: 0, dark: 1, tilt: 0, rubble: 0 };
     case 'rebuilding': {
       const p = Math.max(0.05, b.progress);
       return { height: p, lit: p * 0.6, dark: 0.6 + p * 0.4, tilt: 0, rubble: 1 - p };

@@ -13,9 +13,10 @@ what has already been built, the decisions made along the way, and what comes ne
 | 5 | Effects and audio polish | ✅ built (awaiting user's in-browser check) |
 | 6 | README | ✅ written (`README.md`; rule numbers copied from `config.js`, so update both if tuning changes) |
 
-**Phase 1 is complete.** Now building **Phase 1.5** (spec §13b): A visible ground ✅ built (awaiting check),
-B city growth, C throwing rock/fireball, D Comet Storm, E AI + docs. Open items: webcam tuning, gesture
-sample recorder (user will record their own gestures so thresholds come from real data).
+**Phase 1 is complete. Phase 1.5 (spec §13b) is fully built** (latest batch awaiting the user's in-browser
+check): visible ground, sculpted hand, gameplay fixes, rocks + aim assist, point-to-strike, fireball + fire,
+Comet Storm, city growth, the last rites, gesture recorder, performance pass. Open: tune webcam thresholds
+from the user's recorded samples in `gesture_samples/` (when they record some).
 
 - **Gameplay fix stage** (after playtest said "unintuitive and clunky"; built, awaiting test):
   score = **worshippers** (`city.population`) not belief (`scoreRound`); strike cost checked at
@@ -29,6 +30,33 @@ sample recorder (user will record their own gestures so thresholds come from rea
   AI times its shield via `ai.shieldTiming` (offset from the attacker's full-charge moment), retries after
   cooldown. UI: worshipper count on bars, `#miracles` chips (cost / cooldown), perfect-block messages, aim
   ring (`aimRing/aimFill`) under charging hands. Node sim: 42 checks passed; 12 rounds AI vs scripted bot.
+- **Rest of the plan** (built in one batch; Node: 52 plan checks incl. effects running with real three.js):
+  * **Growth:** `generateCityBuildings` also plans `city.growthLots` lots (state **"unbuilt"**: invisible, ignored
+    by every rule: `isBuilt`/`isBroken` helpers in rules.js, belief.countBuildings, round crumble/regrow,
+    powers.damageNear, AI). `cityGrowth()` turns one lot into a growing building every `growthInterval` if
+    intact/built ≥ `growthHealth` and `time - city.lastHitAt ≥ growthCalm` (ruinArea sets lastHitAt).
+    Result 'cityGrows' then 'grown'. `cityOuterRadius()` (config.js) = cityRadius + growthRing is used for
+    aiming (cityAt), plaza (now 5 deep), dome, terrain flattening, roads, rock spawns, reach.
+  * **Fire:** held rock ignites after `fire.igniteSeconds` if affordable ('rockIgnited'); thrown → pays
+    `fireballCost`; impact ignites within radius × `igniteRadius`; `updateFires()` spreads (gen ≤
+    `maxGenerations`), burns down after `burnSeconds` ('burntDown'), nurture puts it out ('fireOut').
+  * **Comet Storm:** events stormStart/stormCancel/storm; `powers.storm`, `stormReadyAt` (`firstReadyAt`),
+    `state.storms`/`state.comets`; comets resolve at `impactAt` ('cometFalling' → 'cometImpact'); shields pay
+    `hitCost` per comet or shatter. Webcam: TWO FINGERS ('two' gesture/pose) → action 'storm'; mouse T /
+    middle button. Balance: ~17–20 buildings per storm, fireball ~4–5 burnt.
+  * **Last rites:** `round.finalSeconds` → 'finalPhase' result; `costFactor(state)` halves strike, shield,
+    fireball, storm prices; scene.setBurning() drives sky `uBurn` + fog color.
+  * **Gesture recorder:** G = live numbers on the preview; 1–6 = record `recordSeconds` of raw landmarks +
+    features, downloaded as JSON (labels in `CONFIG.webcam.recordLabels`); folder `gesture_samples/`.
+- **Performance pass:** (1) automatic resolution in scene.js `_adaptResolution()` (1 s fps windows; 2 slow
+  windows below `atmosphere.targetFps` → pixelRatio −0.25 down to `minPixelRatio`; a `ceiling` stops it
+  climbing back to a level that was slow; gaps > 250 ms (hidden tab) reset the window);
+  `setPixelRatio()` updates renderer + composer. (2) effects.js: ONE `handLight` per god (orb red OR
+  nurture gold) instead of orbLight + nurtureLight → 8 → 6 point lights (keep the light COUNT constant:
+  changing it recompiles shaders). (3) hand shader: crack warp + crack regions use `fbm2` (2 octaves).
+  (4) ParticlePool skips update/upload/draw when nothing is alive; colors uploaded only on spawn.
+  (5) inhabitants.js: no per-person object spread each frame. (6) **P** toggles `#perf` (fps + resolution).
+  Simulated: fast PC stays 1.75×, medium settles 1.25× at 60 fps, slow → 0.75×. Not measured on a GPU.
 - **Rock pickup animation** (user: jerky): rocks.js no longer lerp-chases the hand. On grab it eases
   (smoothstep) from the ground to the palm anchor in `rocks.pickupSeconds`, tracking the moving hand,
   then is LOCKED to the anchor (no trailing). Arrival: scale pop (`pickupPop`) + emissive flash in the

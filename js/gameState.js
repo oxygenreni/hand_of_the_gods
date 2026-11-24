@@ -7,7 +7,7 @@
 // This lets the same file run on a server in Phase 2.
 // =============================================================
 
-import { CONFIG } from './config.js';
+import { CONFIG, cityOuterRadius } from './config.js';
 import { populationCapacity } from './belief.js';
 
 // A tiny "seeded" random number generator.
@@ -77,28 +77,43 @@ function angleDiff(a, b) {
 // Generates the buildings of one city.
 // Buildings avoid the shrine plaza, the ring road and the radial streets,
 // so the inhabitants have streets to walk along.
+//
+// After the city itself, a ring of EMPTY LOTS is planned just outside its
+// edge (state "unbuilt": invisible, and ignored by every rule). A healthy
+// city slowly builds on them (see cityGrowth in rules.js).
 export function generateCityBuildings(random, playerId, centerX, centerZ) {
   const c = CONFIG.city;
   const cityRadius = CONFIG.world.cityRadius;
   const target = Math.floor(c.minBuildings + random() * (c.maxBuildings - c.minBuildings + 1));
+  const buildings = [];
+  placeBuildings(buildings, random, playerId, centerX, centerZ,
+    { rMin: c.shrineClearRadius, rMax: cityRadius, count: target, unbuilt: false });
+  placeBuildings(buildings, random, playerId, centerX, centerZ,
+    { rMin: cityRadius + 0.6, rMax: cityOuterRadius() - 0.3, count: c.growthLots, unbuilt: true });
+  return buildings;
+}
+
+// Places up to `count` buildings between radius rMin and rMax.
+function placeBuildings(buildings, random, playerId, centerX, centerZ, { rMin, rMax, count, unbuilt }) {
+  const c = CONFIG.city;
+  const cityRadius = CONFIG.world.cityRadius;
   const streetAngles = [];
   for (let i = 0; i < c.radialStreets; i++) streetAngles.push((i / c.radialStreets) * Math.PI * 2);
+  const start = buildings.length;
 
-  const buildings = [];
-  for (let attempt = 0; attempt < 4000 && buildings.length < target; attempt++) {
-    // Random point in the city, spread evenly over the area.
-    const r = Math.sqrt(
-      random() * (cityRadius * cityRadius - c.shrineClearRadius ** 2) + c.shrineClearRadius ** 2
-    );
+  for (let attempt = 0; attempt < 4000 && buildings.length - start < count; attempt++) {
+    // Random point in the ring, spread evenly over the area.
+    const r = Math.sqrt(random() * (rMax * rMax - rMin * rMin) + rMin * rMin);
     const theta = random() * Math.PI * 2;
     const lx = Math.cos(theta) * r;
     const lz = Math.sin(theta) * r;
 
     // Pick a building type. Spires cluster near the shrine, blocks further out.
-    const closeness = 1 - r / cityRadius; // 1 = near center, 0 = edge
+    const closeness = Math.max(0, 1 - r / cityRadius); // 1 = near center, 0 = edge (and beyond)
     const roll = random();
     let type;
-    if (roll < 0.1 + closeness * 0.2) type = 'spire';
+    if (unbuilt) type = roll < 0.35 ? 'tower' : 'block'; // the outskirts are low
+    else if (roll < 0.1 + closeness * 0.2) type = 'spire';
     else if (roll < 0.5 + closeness * 0.15) type = 'tower';
     else type = 'block';
 
@@ -139,8 +154,10 @@ export function generateCityBuildings(random, playerId, centerX, centerZ) {
     buildings.push({
       // --- gameplay state (spec format) ---
       id: `${playerId}-b${buildings.length}`,
-      state: 'intact', // "intact" | "damaged" | "ruined" | "rebuilding"
-      progress: 1,     // 0..1, used while rebuilding
+      state: unbuilt ? 'unbuilt' : 'intact', // "intact" | "damaged" | "ruined" | "rebuilding" | "unbuilt"
+      progress: unbuilt ? 0 : 1,             // 0..1, used while rebuilding
+      fire: null,      // { until, gen, nextSpread } while burning
+      growing: false,  // true while a new building rises on an empty lot
       // --- layout (fixed for the whole round) ---
       type,
       lx, lz,                       // position relative to the city center
@@ -150,7 +167,6 @@ export function generateCityBuildings(random, playerId, centerX, centerZ) {
       variant: random(),            // random number for visual variety
     });
   }
-  return buildings;
 }
 
 // ---------- Rocks ----------
@@ -158,9 +174,9 @@ export function generateCityBuildings(random, playerId, centerX, centerZ) {
 // A random spot in the fields just outside a city, on the side away
 // from the abyss (so each god has a few rocks within easy reach).
 export function rockSpot(city, random = Math.random) {
-  const R = CONFIG.world.cityRadius;
+  const R = cityOuterRadius();
   const angle = city.angle + (random() - 0.5) * 4.2; // ±120° around "outward"
-  const distance = R + 5 + random() * 5;
+  const distance = R + 3 + random() * 4;
   return { x: city.centerX + Math.cos(angle) * distance, z: city.centerZ + Math.sin(angle) * distance };
 }
 
@@ -176,6 +192,7 @@ function createRocks(random, cities) {
         id: `${city.playerId}-rock${i}`, homeId: city.playerId, state: 'ground',
         x: spot.x, y: 0, z: spot.z, vx: 0, vy: 0, vz: 0,
         heldBy: null, thrownBy: null, respawnAt: 0,
+        heldSince: 0, fire: false, // a rock held long enough catches fire
       });
     }
   }
@@ -199,6 +216,8 @@ export function createGameState({ players, seed = randomSeed() }) {
       shrine: { x: spot.x, z: spot.z },
       buildings: generateCityBuildings(random, player.id, spot.x, spot.z),
       population: 0,
+      lastHitAt: -1000,   // when it was last damaged (growth waits for calm)
+      nextGrowthAt: CONFIG.city.growthInterval,
     };
     city.population = populationCapacity(city); // every home starts full
     city.maxPopulation = city.population;
@@ -207,6 +226,8 @@ export function createGameState({ players, seed = randomSeed() }) {
     // What each god is doing right now.
     powers[player.id] = {
       holding: null,      // id of the rock in this god's hand
+      storm: null,        // { startTime, targetId, cost } while summoning a Comet Storm
+      stormReadyAt: CONFIG.storm.firstReadyAt, // when a storm can be summoned
       charge: null,   // { targetId, targetX, targetZ, startTime, cost } while charging
       shield: false,      // shield dome up?
       shieldRaisedAt: 0,  // when it went up (for the perfect block)
@@ -222,6 +243,8 @@ export function createGameState({ players, seed = randomSeed() }) {
     cities,
     powers,
     rocks: createRocks(random, cities),
+    storms: [],   // Comet Storms raining down: { playerId, targetId, x, z, left, nextAt, interval }
+    comets: [],   // single comets in the air: { id, playerId, x, z, impactAt }
     phase: 'playing',
     time: 0, // seconds since the round began (advanced by rules.tick)
   };

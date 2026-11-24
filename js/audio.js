@@ -347,6 +347,63 @@ export class SoundEngine {
     this._noiseBurst(this._placed(place), t, { from: 500, to: 60, volume: 0.45, attack: 0.002, decay: 0.5 });
   }
 
+  // ---------- Fire ----------
+
+  // A rock bursting into flame in the hand: a roaring whoomph.
+  ignite(place = HERE) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    const out = this._placed(place);
+    this._noiseBurst(out, t, { type: 'bandpass', from: 300, to: 1200, Q: 0.9, volume: 0.45, attack: 0.08, decay: 0.7 });
+  }
+
+  // Fire catching on a building: a short crackle.
+  crackle(place = HERE) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    const out = this._placed(place, 0.7);
+    for (let i = 0; i < 4; i++) {
+      this._noiseBurst(out, t + i * 0.06 + Math.random() * 0.05, { kind: 'white', type: 'highpass', from: 2500, volume: 0.12, attack: 0.002, decay: 0.05 });
+    }
+  }
+
+  // A fire put out by a nurturing palm: a hiss of steam.
+  hiss(place = HERE) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    this._noiseBurst(this._placed(place, 0.7), t, { kind: 'white', type: 'highpass', from: 3500, to: 6000, volume: 0.25, attack: 0.03, decay: 0.8 });
+  }
+
+  // ---------- Comet Storm ----------
+
+  // The storm is unleashed: rolling thunder.
+  stormUnleash(place = HERE) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    const out = this._placed(place);
+    this._noiseBurst(out, t, { from: 900, to: 60, volume: 0.9, attack: 0.05, decay: 3.2 });
+    this._noiseBurst(out, t + 0.4, { from: 500, to: 50, volume: 0.6, attack: 0.2, decay: 2.5 });
+  }
+
+  // A comet falling: a whistle sliding down.
+  cometFall(place = HERE, seconds = 0.8) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    const out = this._placed(place, 0.35);
+    this._noiseBurst(out, t, { kind: 'white', type: 'bandpass', from: 3000, to: 500, Q: 6, volume: 0.25, attack: seconds * 0.7, decay: seconds * 0.4 });
+  }
+
+  // ---------- The last rites ----------
+
+  // A deep bell tolls once as the final seconds of a round begin.
+  toll() {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    const out = this._placed(HERE, 0.9);
+    this._bell(out, t, 0.7);
+    this._noiseBurst(out, t, { from: 200, to: 40, volume: 0.5, attack: 0.01, decay: 3 });
+  }
+
   // A metallic ring (shield taking a hit).
   _bell(dest, t, volume) {
     [1, 2.76, 5.4, 8.93].forEach((ratio, i) => {
