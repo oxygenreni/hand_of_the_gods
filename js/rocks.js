@@ -15,8 +15,8 @@
 // =============================================================
 
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
-import { rockUnder, predictRockLanding } from './rules.js';
+import { CONFIG } from '../shared/config.js';
+import { rockUnder, predictRockLanding } from '../shared/rules.js';
 
 // Colors of the landing marker.
 const MARK_RIVAL = new THREE.Color(1.6, 0.25, 0.12);

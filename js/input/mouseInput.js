@@ -14,8 +14,8 @@
 // powers.js turns these intents into power events.
 // =============================================================
 
-import { CONFIG } from '../config.js';
-import { blendPoses, stepPoseWeights, gestureFromWeights } from './handPoses.js';
+import { CONFIG } from '../../shared/config.js';
+import { blendPoses, stepPoseWeights, gestureFromWeights } from '../../shared/handPoses.js';
 import { BattlefieldPointer } from './battlefieldPointer.js';
 
 export class MouseInput {

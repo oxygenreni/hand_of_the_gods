@@ -9,8 +9,8 @@
 // =============================================================
 
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
-import { chargeProgress } from './rules.js';
+import { CONFIG } from '../shared/config.js';
+import { chargeProgress } from '../shared/rules.js';
 import { loadHandModel, SkinnedHand } from './handModel.js';
 
 // The cracks' color while a strike is fully charged.

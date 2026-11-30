@@ -102,11 +102,36 @@ from the user's recorded samples in `gesture_samples/` (when they record some).
   instanced obelisks/ruins, seeded by `CONFIG.landscape.seed`. Kept across rounds; rebuilt only when the
   city layout changes (`World._buildLand`). Low warm `riftLight` in scene.js moves with the camera facing.
 
+- **Optimization + multiplayer prep batch** (user asked: cheaper webcam, low-quality option,
+  split big files, prepare multiplayer on **Render** free tier). Awaiting in-browser check.
+  * **Moved** pure logic to `/shared` (early, as spec §3 planned): `config, gameState, belief, rules,
+    round, aiGod, handPoses` (+ `shared/package.json` `{"type":"module"}` for Node). `powers.js` stays in
+    `js/` (client-only). Client imports use `../shared/…` (`../../shared/…` from `js/input/`).
+  * `shared/rules.js` is now an entry that re-exports; topics in `shared/rules/` (common, strike [+shield],
+    cityCare [nurture, shrine regrowth, growth], rocks, fire, storm). Verified IDENTICAL to the old rules
+    (same seeded 200 s match → same state hash).
+  * `shared/simulation.js` `Simulation{submit(event), step(dt,time)→{results,hands}}` = rules + AI + rounds;
+    main.js uses it (AI reset on 'newRound' happens inside step). The server will run this class.
+  * `js/effects.js` = manager (public `addTransient/later/place/burst/prewarm/setQuality`); topics in
+    `js/effects/` (particles, look [colors/shaders/textures/makeColumn/Ring/Scorch/ageScorch], godVisuals,
+    strikeEffects, stormEffects, rockFireEffects), functions take `fx` (the manager). Tested with real
+    three.js in Node through a full match.
+  * **Webcam:** 480×360 @ `cameraFps` 30, tracker throttled to `detectFps` (30; `detectFpsLow` 20 on low),
+    preview redrawn only after a new detection.
+  * **Quality (L):** `CONFIG.quality` — low = bloom off, `sun.castShadow` off, particle `density`,
+    ash drawRange, `maxPixelRatio` 1. Saved in localStorage `handOfTheTitan.quality`. `autoLow`: after
+    `autoLowSlowSeconds` slow seconds at minPixelRatio it switches once (scene.onAutoLow → message);
+    a manual choice disables auto. `#perf` shows the quality.
+  * **Server prep (NOT Phase 2 yet):** `server/` (package.json with `ws`, `server.js` = /health + WebSocket
+    welcome/presence/ping only, `selfTest.js` = headless match via Simulation, `npm test`). `render.yaml`
+    blueprint: static site (publish `.`) + free Node web service (build runs the self-test). 
+    `CONFIG.network {enabled:false, serverUrl placeholder, handSendRate}`. No `network.js` / matchmaking yet.
+
 ⛔ Phase 2 (multiplayer) only starts when the user says **"Start Phase 2."**
 
 ## How to work with this user (from spec §0 + session)
 - Artist, not an experienced programmer. Vibe-coded Creative Coding & Net Art final.
-- Clean, well-commented, beginner-readable code. All tunable numbers in `js/config.js`.
+- Clean, well-commented, beginner-readable code. All tunable numbers in `shared/config.js`.
 - After each stage: explain each new/changed file in plain language, give exact test steps
   (VS Code + Live Server, hard refresh Ctrl+Shift+R), and remind them to commit/push.
 - They commit and push themselves with **GitHub Desktop**. Don't commit unless asked.
@@ -125,8 +150,8 @@ from the user's recorded samples in `gesture_samples/` (when they record some).
 `round.update()` → results; `react(results)` sends results to effects, audio, UI and world;
 everything renders by READING state.
 
-**Pure-logic files (no three.js, moving to `/shared` in Phase 2):** `config.js`, `gameState.js`,
-`belief.js`, `rules.js`, `round.js`, `powers.js`, `aiGod.js`, `input/handPoses.js`.
+**Pure-logic files (no three.js, now in `/shared`):** `config.js`, `gameState.js`,
+`belief.js`, `rules.js` (+ `rules/`), `round.js`, `aiGod.js`, `handPoses.js`, `simulation.js`; plus `js/powers.js` (pure but client-only).
 Every rule function returns a **results array** (e.g. `strike`, `fizzle`, `powerFailed`,
 `shieldOn/Off`, `nurtureOn/Off`, `rebuilt`, `roundEnd`, `crumbleStart`, `crumbled`, `newRound`,
 `roundStart`, `chargeStarted`). Visual and audio code only reacts to these.

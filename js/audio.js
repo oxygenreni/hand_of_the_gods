@@ -14,7 +14,7 @@
 // effects.js works out the place from world positions.
 // =============================================================
 
-import { CONFIG } from './config.js';
+import { CONFIG } from '../shared/config.js';
 
 // A sound right in front of you (your own hand, the UI).
 const HERE = { pan: 0, near: 1 };

@@ -9,7 +9,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { CONFIG } from './config.js';
+import { CONFIG } from '../shared/config.js';
 
 // Colors of the sky near the horizon. The fog uses the same color so
 // distant things melt seamlessly into the sky.
@@ -57,9 +57,39 @@ export class TitanScene {
     this._buildPostProcessing();
 
     // Frame-rate bookkeeping for the automatic resolution (see _adaptResolution).
-    this.perf = { fps: 60, frames: 0, since: performance.now(), last: performance.now(), slow: 0, ceiling: this.pixelRatio };
+    this.perf = { fps: 60, frames: 0, since: performance.now(), last: performance.now(), slow: 0, ceiling: this.pixelRatio, slowAtMin: 0 };
+
+    // 'high' or 'low' (see setQuality). `onAutoLow` is called if the game
+    // switches itself to low quality because it runs too slowly.
+    this.quality = 'high';
+    this.autoLowAllowed = CONFIG.quality.autoLow;
+    this.onAutoLow = null;
 
     window.addEventListener('resize', () => this.resize());
+  }
+
+  // ---------- Quality (L key) ----------
+  // LOW turns off the glow (bloom) and the real shadows, draws less ash
+  // and caps the resolution. HIGH puts it all back. (Turning shadows on
+  // or off makes the graphics card rebuild its shaders once: a short hitch.)
+  setQuality(level) {
+    const low = level === 'low';
+    const q = CONFIG.quality.low;
+    const atmo = CONFIG.atmosphere;
+    this.quality = low ? 'low' : 'high';
+
+    this.bloom.enabled = !(low && !q.bloom);
+    this.sun.castShadow = !(low && !q.shadows);
+    const ashShown = low ? Math.floor(this.ashSpeed.length * q.ash) : this.ashSpeed.length;
+    this.ash.geometry.setDrawRange(0, ashShown);
+    this.ashShown = ashShown;
+
+    // A new top resolution; the automatic resolution works below it.
+    const top = Math.min(window.devicePixelRatio, low ? q.maxPixelRatio : atmo.maxPixelRatio);
+    this.perf.ceiling = top;
+    this.perf.slow = 0;
+    this.perf.slowAtMin = 0;
+    this.setPixelRatio(low ? Math.min(this.pixelRatio, top) : top);
   }
 
   // ---------- Automatic resolution ----------
@@ -89,8 +119,17 @@ export class TitanScene {
         this.setPixelRatio(Math.max(atmo.minPixelRatio, this.pixelRatio - step));
         p.slow = 0;
       }
+      // Already at the lowest resolution and still slow: switch to LOW
+      // quality by itself (only once, and never against the player's choice).
+      if (this.pixelRatio <= atmo.minPixelRatio) p.slowAtMin++;
+      if (p.slowAtMin >= CONFIG.quality.autoLowSlowSeconds && this.quality === 'high' && this.autoLowAllowed) {
+        this.autoLowAllowed = false;
+        this.setQuality('low');
+        if (this.onAutoLow) this.onAutoLow();
+      }
     } else {
       p.slow = 0;
+      p.slowAtMin = 0;
       if (p.fps > atmo.targetFps + 8 && this.pixelRatio < p.ceiling) {
         this.setPixelRatio(Math.min(p.ceiling, this.pixelRatio + step));
       }
@@ -411,8 +450,10 @@ export class TitanScene {
     this.abyssLight.intensity = 1600 * (0.9 + 0.1 * Math.sin(time * 1.3)) * (1 + this.burn * 0.6);
 
     // Ash drifts down and loops back to the top.
+    // (Only the flakes that are drawn: LOW quality draws fewer.)
     const pos = this.ash.geometry.attributes.position.array;
-    for (let i = 0; i < this.ashSpeed.length; i++) {
+    const shown = this.ashShown ?? this.ashSpeed.length;
+    for (let i = 0; i < shown; i++) {
       const k = i * 3;
       pos[k] += Math.sin(time * 0.3 + this.ashPhase[i]) * 0.6 * dt;
       pos[k + 1] -= this.ashSpeed[i] * dt;

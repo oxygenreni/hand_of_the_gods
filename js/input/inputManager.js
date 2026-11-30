@@ -98,6 +98,11 @@ export class InputManager {
     this.webcam.togglePreview();
   }
 
+  // LOW quality (L key): the hand tracker runs a little less often.
+  setLowQuality(low) {
+    this.webcam.lowQuality = low;
+  }
+
   // Tells the mouse hand whether it holds a rock (it then shows a fist).
   setHoldingRock(holding) {
     this.mouse.holdingRock = holding;

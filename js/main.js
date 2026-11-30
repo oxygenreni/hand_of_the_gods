@@ -4,27 +4,30 @@
 // Each frame:
 //   1. read input             → hand data + intent
 //   2. powers.js              → power EVENTS
-//   3. rules.applyEvent/tick  → change the game state, return RESULTS
-//   4. the AI god does the same (its own hand + events)
-//   5. rules.tick + round.update → time passes, rounds end and restart
-//   6. effects, audio, UI, world react to the results
-//   7. everything is drawn by READING the game state
+//   3. the simulation          → applies them with the rules, returns RESULTS
+//   4. the simulation steps   → the AI god acts, time passes, rounds
+//                               end and restart (shared/simulation.js)
+//   5. effects, audio, UI, world react to the results
+//   6. everything is drawn by READING the game state
+//
+// Everything in /shared is pure game logic (no drawing). In Phase 2 the
+// multiplayer server runs that same code, and this file will send the
+// events over the network instead of into the local simulation.
 // =============================================================
 
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
+import { CONFIG } from '../shared/config.js';
 import { TitanScene } from './scene.js';
 import { World } from './world.js';
 import { TitanHandRenderer } from './titanHand.js';
 import { InputManager } from './input/inputManager.js';
 import { UI } from './ui.js';
-import { createSinglePlayerState, getLocalPlayer } from './gameState.js';
-import { applyEvent, tick, shieldCooldownLeft, stormCooldownLeft, costFactor } from './rules.js';
+import { createSinglePlayerState, getLocalPlayer } from '../shared/gameState.js';
+import { shieldCooldownLeft, stormCooldownLeft, costFactor } from '../shared/rules.js';
+import { Simulation } from '../shared/simulation.js';
 import { Powers } from './powers.js';
 import { Effects } from './effects.js';
 import { SoundEngine } from './audio.js';
-import { AIGod } from './aiGod.js';
-import { RoundManager } from './round.js';
 import { RockRenderer } from './rocks.js';
 
 // The first hint after entering, for each input mode.
@@ -75,13 +78,38 @@ function init() {
   });
   ui.buildBeliefBars(gameState.players, localPlayer.id);
 
-  // The AI god only exists when there is exactly one human player.
-  const humans = gameState.players.filter((p) => !p.isAI);
-  const aiPlayer = gameState.players.find((p) => p.isAI);
-  const ai = humans.length === 1 && aiPlayer ? new AIGod(aiPlayer.id) : null;
-  if (ai) ai.reset(gameState);
+  // The match itself: rules, the AI god and the rounds (shared/simulation.js).
+  const sim = new Simulation(gameState);
 
-  const rounds = new RoundManager(gameState);
+  // ---------- Quality (L key) ----------
+  // The player's choice is remembered by the browser (localStorage).
+  const QUALITY_KEY = 'handOfTheTitan.quality';
+  function readSavedQuality() {
+    try { return localStorage.getItem(QUALITY_KEY); } catch { return null; } // storage can be blocked
+  }
+  function applyQuality(level) {
+    titan.setQuality(level);
+    effects.setQuality(level);
+    input.setLowQuality(level === 'low');
+    effects.prewarm(); // shadows on/off rebuild shaders: do it now, not mid-strike
+  }
+  const savedQuality = readSavedQuality();
+  if (savedQuality) titan.autoLowAllowed = false; // the player already chose
+  applyQuality(savedQuality === 'low' || savedQuality === 'high' ? savedQuality : CONFIG.quality.start);
+  titan.onAutoLow = () => {
+    effects.setQuality('low');
+    input.setLowQuality(true);
+    ui.showMessage('The world was straining, so it now runs on low quality. Press L to change it.', 4);
+  };
+  function toggleQuality() {
+    const next = titan.quality === 'low' ? 'high' : 'low';
+    applyQuality(next);
+    titan.autoLowAllowed = false; // never overrule the player's choice
+    try { localStorage.setItem(QUALITY_KEY, next); } catch { /* not remembered: fine */ }
+    ui.showMessage(next === 'low'
+      ? 'Low quality: no glow or shadows, fewer particles. Press L for high.'
+      : 'High quality. Press L for low (for slower computers).', 3);
+  }
 
   // No browser right-click menu on the game canvas.
   titan.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -104,6 +132,7 @@ function init() {
     if (!started || e.repeat) return;
     if (e.code === 'KeyH') ui.toggleHelp();
     if (e.code === 'KeyP') ui.togglePerf();
+    if (e.code === 'KeyL') toggleQuality();
     // Gesture recorder (webcam): G = live numbers, 1–6 = record a gesture.
     if (e.code === 'KeyG') input.toggleGestureNumbers();
     const digit = e.code.startsWith('Digit') ? e.code.slice(5) : null;
@@ -151,8 +180,7 @@ function init() {
     titan.setCameraFacing(world.getCityAngle(localPlayer.id));
     ui.buildBeliefBars(gameState.players, localPlayer.id);
     ui.hideVictory();
-    powers.reset();
-    if (ai) ai.reset(gameState);
+    powers.reset(); // (the simulation has already reset the AI god)
   }
 
   // ---------- Animation loop ----------
@@ -171,25 +199,20 @@ function init() {
     if (localHand) {
       handList.push(localHand);
       const { events, hints } = powers.update(localHand, input.getIntent(), gameState);
-      // 3. Rules decide what actually happens.
-      for (const event of events) react(applyEvent(gameState, event));
+      // 3. The rules decide what actually happens.
+      for (const event of events) react(sim.submit(event));
       for (const hint of hints) ui.showMessage(hint, 2.5);
     }
-    // 4. The AI god thinks, moves its hand and uses its powers.
-    if (ai && started) {
-      const { hand, events } = ai.update(dt, time, gameState);
-      handList.push(hand);
-      for (const event of events) react(applyEvent(gameState, event));
-    }
 
-    // 5. Time passes: belief flows, shields drain, buildings rebuild,
+    // 4. The AI god acts, belief flows, shields drain, buildings rebuild,
     //    and the round clock runs.
     if (started) {
-      react(tick(gameState, dt));
-      react(rounds.update(gameState, dt));
+      const step = sim.step(dt, time);
+      handList.push(...step.hands);
+      react(step.results);
     }
 
-    // 7. Draw.
+    // 6. Draw.
     world.update(dt, time, handList);
     hands.update(handList, gameState.players, dt, time, gameState);
     rocks.update(gameState, handList, localPlayer.id, gameState.players, dt, time, powers.handVelocity());
@@ -203,7 +226,7 @@ function init() {
       });
     }
     ui.updateTimer(gameState.round, gameState.phase);
-    ui.updatePerf(titan.perf.fps, titan.pixelRatio);
+    ui.updatePerf(titan.perf.fps, titan.pixelRatio, titan.quality);
     titan.update(dt, time);
     titan.render();
   });

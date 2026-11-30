@@ -11,7 +11,7 @@
 // =============================================================
 
 import * as THREE from 'three';
-import { CONFIG, cityOuterRadius } from './config.js';
+import { CONFIG, cityOuterRadius } from '../shared/config.js';
 
 // ---------- Small smooth-noise helpers ----------
 function hash2(x, y) {

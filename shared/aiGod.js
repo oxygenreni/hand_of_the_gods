@@ -26,7 +26,7 @@ import {
   chargeProgress, stormProgress, stormCooldownLeft, costFactor, powerSettings,
   shieldCooldownLeft, rockUnder, rockSpeedFor, isBroken,
 } from './rules.js';
-import { blendPoses, stepPoseWeights, gestureFromWeights } from './input/handPoses.js';
+import { blendPoses, stepPoseWeights, gestureFromWeights } from './handPoses.js';
 
 const rand = (min, max) => min + Math.random() * (max - min);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];

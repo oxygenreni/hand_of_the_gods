@@ -8,7 +8,7 @@
 // =============================================================
 
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
+import { CONFIG } from '../shared/config.js';
 
 const PERSON = new THREE.CapsuleGeometry(0.09, 0.2, 2, 6).translate(0, 0.19, 0);
 const personMaterial = new THREE.MeshBasicMaterial({ color: 0xe6c79a });

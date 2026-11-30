@@ -24,8 +24,8 @@
 // released, hand moved while nurturing), so it never spams the rules.
 // =============================================================
 
-import { CONFIG, cityOuterRadius } from './config.js';
-import { chargeProgress, stormProgress, rockUnder, isBroken } from './rules.js';
+import { CONFIG, cityOuterRadius } from '../shared/config.js';
+import { chargeProgress, stormProgress, rockUnder, isBroken } from '../shared/rules.js';
 
 // Is anything broken (or burning) within `radius` of (x, z) in this city?
 function damageNear(city, x, z, radius) {

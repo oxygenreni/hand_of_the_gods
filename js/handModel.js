@@ -17,7 +17,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CONFIG } from './config.js';
+import { CONFIG } from '../shared/config.js';
 
 // ---------- Where the joints are INSIDE the model ----------
 // Measured from the user's hand model (assets/Hand.glb), in the model's own (Blender export)

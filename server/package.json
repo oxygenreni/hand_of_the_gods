@@ -1,0 +1,18 @@
+{
+  "name": "hand-of-the-titan-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multiplayer server for Hand of the Titan (Phase 2). Runs the same rules as the browser, from ../shared.",
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node selfTest.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

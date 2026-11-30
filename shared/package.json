@@ -1,0 +1,6 @@
+{
+  "name": "hand-of-the-titan-shared",
+  "private": true,
+  "description": "Pure game logic shared by the browser and the server. This file only tells Node.js that these files are ES modules (the browser ignores it).",
+  "type": "module"
+}

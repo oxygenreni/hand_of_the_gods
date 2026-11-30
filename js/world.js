@@ -5,7 +5,7 @@
 // =============================================================
 
 import * as THREE from 'three';
-import { CONFIG, cityOuterRadius } from './config.js';
+import { CONFIG, cityOuterRadius } from '../shared/config.js';
 import { City } from './city.js';
 import { Inhabitants } from './inhabitants.js';
 import { Landscape } from './landscape.js';

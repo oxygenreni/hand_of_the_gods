@@ -1,0 +1,37 @@
+# =============================================================
+# render.yaml — tells Render (render.com) how to host the game.
+# In Render: New → Blueprint → pick this GitHub repository.
+#
+# It creates TWO free services:
+#   1. hand-of-the-titan        the game itself (a static site: just
+#                               the files, served fast, never sleeps)
+#   2. hand-of-the-titan-server the multiplayer server (Phase 2).
+#                               Free servers SLEEP after ~15 minutes
+#                               without visitors and take about a minute
+#                               to wake up; the game still works alone
+#                               meanwhile (spec §14, offline fallback).
+# =============================================================
+
+services:
+  # 1. The game (index.html, js/, shared/, css/, assets/)
+  - type: web
+    name: hand-of-the-titan
+    runtime: static
+    buildCommand: echo "No build step needed"
+    staticPublishPath: .
+    headers:
+      # Always fetch the newest code after you push (no stale old versions).
+      - path: /*
+        name: Cache-Control
+        value: no-cache
+
+  # 2. The multiplayer server (server/ + the shared rules in shared/)
+  - type: web
+    name: hand-of-the-titan-server
+    runtime: node
+    plan: free
+    # The self-test plays a whole match with the shared rules; if it
+    # fails, Render keeps the old version running instead.
+    buildCommand: npm install --prefix server && npm test --prefix server
+    startCommand: node server/server.js
+    healthCheckPath: /health

@@ -42,6 +42,7 @@ Press **M** at any time to switch modes. The current mode is shown in a corner l
 | **C** | Show or hide the small webcam preview |
 | **G** · **1**–**6** | Show the gesture numbers · record a gesture (see "Tuning the gestures") |
 | **M** / **H** / **P** | Switch to mouse / show help / show the frame rate |
+| **L** | Low / high quality (low = no glow or shadows, fewer particles; for slower computers) |
 
 Tips: good, even light on your hand works best. Keep your whole hand in view of the camera,
 and hold it about an arm's length away. Either hand works.
@@ -59,6 +60,7 @@ and hold it about an arm's length away. Either hand works.
 | Rest the hand over damage in your city | It rebuilds by itself (nurture) |
 | Hold **E** / release **E** | Charge / strike (keyboard alternative) |
 | **M** / **H** / **P** | Switch to webcam / show help / show the frame rate |
+| **L** | Low / high quality (low = no glow or shadows, fewer particles; for slower computers) |
 
 Even in mouse mode, the hand is fully animated: it points as you charge, closes into a fist
 around a rock, turns palm-down when shielding, and breathes when idle.
@@ -115,7 +117,7 @@ the abyss. In single-player, the rival is **The Hollow God**, a computer-control
   Too weak and it falls into the abyss; too strong and it flies past.
 - In webcam mode a little **aim assist** helps: a throw that goes roughly toward the rival's
   city, with roughly the right strength, is nudged toward a hit. (Mouse throws get none by
-  default; both can be changed under `rocks.aimAssist` in `js/config.js`.)
+  default; both can be changed under `rocks.aimAssist` in `shared/config.js`.)
 - A rock ruins a few buildings where it lands (harder throws hit harder). A shield stops it.
   Dropped on your own city, it crumbles harmlessly.
 - Rocks are free. A shattered rock grows back near its city a few seconds later.
@@ -156,7 +158,7 @@ The Hollow God strikes when it has enough belief, throws rocks and fireballs, su
 Storms, nurtures when it is damaged, puts out its fires, and tries to
 time its shield against your strikes. It guesses when you will release, so holding a full
 charge a moment longer can bait it into shielding too early. Its difficulty (easy or normal)
-can be changed in `js/config.js`.
+can be changed in `shared/config.js`.
 
 ### Tuning the gestures
 Hands and cameras differ, so webcam mode has a small recorder for tuning:
@@ -179,9 +181,10 @@ fall, and who loses belief. The rules then report back a list of **results**, su
 "a strike landed and ruined 12 buildings". The visuals and sounds only *react* to those
 results. They never change the game themselves.
 
-This split matters because the rules file contains no drawing code at all. The computer god
-plays by exactly the same rules as you, and a future online version can run the same file on
-a server.
+This split matters because the rules contain no drawing code at all. They live in their own
+folder, `shared/`, together with the rest of the pure game logic (game data, belief, rounds,
+the AI god). The computer god plays by exactly the same rules as you, and the multiplayer
+server (in `server/`) can load the very same files.
 
 **Your hand, from the webcam.** Google's MediaPipe hand tracker finds **21 points** on your
 hand (wrist, knuckles and fingertips) in each video frame. The game mirrors them so the hand
@@ -211,7 +214,7 @@ oscillators and filtered noise, including:
 A generated echo makes the world feel vast, and sounds are placed left or right and near or far.
 A strike on the rival's city sounds distant and muffled, while one on yours sounds enormous.
 
-**Tuning.** Every number that affects the game is in one file, `js/config.js`, with a comment
+**Tuning.** Every number that affects the game is in one file, `shared/config.js`, with a comment
 explaining it. This covers costs, timings, radii, round length, AI difficulty, volumes and
 effect strength. You can change the feel of the game without touching any other code.
 
@@ -221,16 +224,20 @@ effect strength. You can change the feel of the game without touching any other 
 |---|---|
 | `index.html`, `css/style.css` | The page, start screen and on-screen interface |
 | `js/main.js` | Starts everything and runs the loop each frame |
-| `js/config.js` | **Every tunable number** |
-| `js/rules.js` | All the game rules (no drawing code) |
-| `js/gameState.js`, `js/belief.js`, `js/round.js` | Game data, belief income, rounds |
+| `shared/config.js` | **Every tunable number** |
+| `shared/rules.js` + `shared/rules/` | All the game rules (no drawing code), split by topic: strike and shield, nurture and growth, rocks, fire, Comet Storm |
+| `shared/simulation.js` | One running match: rules + AI god + rounds (the browser runs it today; the server will in Phase 2) |
+| `shared/gameState.js`, `shared/belief.js`, `shared/round.js` | Game data, belief income, rounds |
+| `shared/aiGod.js`, `shared/handPoses.js` | The computer-controlled rival god, and the preset hand poses |
 | `js/powers.js` | Turns hand gestures into power events |
-| `js/aiGod.js` | The computer-controlled rival god |
 | `js/scene.js`, `js/world.js`, `js/city.js`, `js/inhabitants.js` | Camera, sky, abyss, cities, people |
 | `js/titanHand.js` | Draws the giant hands and their shadows |
-| `js/effects.js`, `js/audio.js` | Visual effects and synthesized sound |
+| `js/effects.js` + `js/effects/` | Visual effects, split by topic (particles, strike, storm, rocks and fire, each god's orb and dome) |
+| `js/audio.js` | Synthesized sound |
 | `js/ui.js` | Start screen, belief bars, timer, messages, help |
-| `js/input/` | Webcam tracking, mouse controls, hand poses, aiming |
+| `js/input/` | Webcam tracking, mouse controls, aiming |
+| `server/` | The multiplayer server (being prepared for Phase 2) and a self-test of the shared rules |
+| `render.yaml` | How Render hosts the game and the server |
 
 ---
 
@@ -244,8 +251,14 @@ double-clicking `index.html`:
 2. Right-click `index.html` and choose **Open with Live Server**.
 3. After changing code, do a hard refresh with **Ctrl+Shift+R** (Cmd+Shift+R on Mac).
 
-To publish it, turn on **GitHub Pages** for this repository (Settings → Pages → deploy from the
-`main` branch). Pages uses HTTPS, which the webcam requires.
+To publish it, it is hosted on **Render** (free). The file `render.yaml` describes two services:
+the game itself (a static site that never sleeps) and the multiplayer server. In Render choose
+**New → Blueprint** and pick this repository; after that, every push to `main` updates the
+site. Render uses HTTPS, which the webcam requires. (GitHub Pages works too for the game alone:
+Settings → Pages → deploy from the `main` branch.)
+
+**Slower computer?** Press **L** for low quality. If the game is still too slow at the lowest
+automatic resolution, it switches to low quality by itself.
 
 It works best in an up-to-date **Chrome, Edge or Firefox** on a laptop or desktop with WebGL.
 

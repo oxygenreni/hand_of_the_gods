@@ -309,8 +309,14 @@ export const CONFIG = {
     // Where the hand-tracking program and its trained model are downloaded from.
     wasmUrl: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',
     modelUrl: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
-    videoWidth: 640,            // camera resolution asked for (smaller = faster)
-    videoHeight: 480,
+    videoWidth: 480,            // camera resolution asked for (smaller = faster; the
+    videoHeight: 360,           //   tracker shrinks every picture to ~200 px anyway)
+    cameraFps: 30,              // frames per second asked from the camera
+    // The tracker is the most expensive part of webcam mode. It runs at most
+    // this many times per second (the hand is still smoothed every frame,
+    // so it keeps moving fluidly in between). Lower = faster game, laggier hand.
+    detectFps: 30,
+    detectFpsLow: 20,           // ...and on LOW quality (L key)
     minDetectionConfidence: 0.5, // how sure the tracker must be that it sees a hand
     minTrackingConfidence: 0.5,
 
@@ -387,6 +393,35 @@ export const CONFIG = {
     adaptiveResolution: true,
     targetFps: 50,
     minPixelRatio: 0.75,
+  },
+
+  // ---------- Quality (L key) ----------
+  // LOW quality is for slower computers: no glow (bloom), no real shadows
+  // (the soft blob under the hand stays), fewer particles and less ash, and
+  // a lower top resolution. The choice is remembered by the browser.
+  quality: {
+    start: 'high',              // 'high' or 'low' (when nothing is remembered yet)
+    // Still too slow at the lowest automatic resolution? Switch to LOW by
+    // itself (once; pressing L afterwards always wins).
+    autoLow: true,
+    autoLowSlowSeconds: 4,      // ...after this many slow seconds in a row at the lowest resolution
+    low: {
+      bloom: false,
+      shadows: false,
+      particles: 0.45,          // share of effect particles that are created (0..1)
+      ash: 0.35,                // share of the falling ash that is drawn (0..1)
+      maxPixelRatio: 1.0,       // sharpest resolution used on LOW
+    },
+  },
+
+  // ---------- Network (Phase 2: online multiplayer) ----------
+  // Not used yet: the game is single-player until Phase 2 begins.
+  // When the server is deployed on Render, put its address here. It must
+  // start with wss:// (a secure connection), because the site uses https.
+  network: {
+    enabled: false,
+    serverUrl: 'wss://YOUR-SERVICE-NAME.onrender.com',
+    handSendRate: 15,           // hand updates sent per second (spec §14)
   },
 };
 

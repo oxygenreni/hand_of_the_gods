@@ -7,7 +7,7 @@
 // =============================================================
 
 import * as THREE from 'three';
-import { CONFIG } from '../config.js';
+import { CONFIG } from '../../shared/config.js';
 
 export class BattlefieldPointer {
   constructor(camera, world) {

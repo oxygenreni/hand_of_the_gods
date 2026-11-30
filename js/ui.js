@@ -5,7 +5,7 @@
 // round timer and victory message.
 // =============================================================
 
-import { CONFIG } from './config.js';
+import { CONFIG } from '../shared/config.js';
 
 const HELP = {
   mouse: [
@@ -19,6 +19,7 @@ const HELP = {
     ['Hold E / release E', 'Charge / strike (keyboard)'],
     ['M', 'Switch to webcam / mouse'],
     ['H / P', 'Show / hide this help · the frame rate'],
+    ['L', 'Low / high quality (low = for slower computers)'],
   ],
   webcam: [
     ['Move your hand', 'Move the titan hand'],
@@ -33,6 +34,7 @@ const HELP = {
     ['G · 1–6', 'Gesture numbers · record a gesture (1 open 2 fist 3 point 4 two 5 relaxed 6 other)'],
     ['M', 'Switch to webcam / mouse'],
     ['H / P', 'Show / hide this help · the frame rate'],
+    ['L', 'Low / high quality (low = for slower computers)'],
   ],
 };
 
@@ -231,10 +233,10 @@ export class UI {
     document.getElementById('perf').classList.toggle('hidden');
   }
 
-  updatePerf(fps, pixelRatio) {
+  updatePerf(fps, pixelRatio, quality = 'high') {
     const el = document.getElementById('perf');
     if (el.classList.contains('hidden')) return;
-    setText(el, `${Math.round(fps)} fps · resolution ${pixelRatio.toFixed(2)}×`);
+    setText(el, `${Math.round(fps)} fps · resolution ${pixelRatio.toFixed(2)}× · ${quality} quality`);
   }
 
   // ---------- Round timer ----------

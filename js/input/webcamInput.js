@@ -28,8 +28,8 @@
 // download it as a small file of hand coordinates (never any video).
 // =============================================================
 
-import { CONFIG, cityOuterRadius } from '../config.js';
-import { POSES, LANDMARK_SCALE } from './handPoses.js';
+import { CONFIG, cityOuterRadius } from '../../shared/config.js';
+import { POSES, LANDMARK_SCALE } from '../../shared/handPoses.js';
 import { BattlefieldPointer } from './battlefieldPointer.js';
 
 const PALM_IDS = [0, 5, 9, 13, 17];                    // wrist + four knuckles
@@ -115,6 +115,9 @@ export class WebcamInput {
     this.landmarker = null;
     this.cameraEnded = false;   // set if the camera is unplugged / stops
     this.warnedDetect = false;
+    this.lowQuality = false;    // LOW quality: the tracker runs less often (see _detect)
+    this.lastDetectAt = -Infinity;
+    this.previewDirty = false;  // the preview is only redrawn after a new detection
 
     // Hand position on the battlefield (smoothed toward the target).
     const home = world.getCityCenter(playerId);
@@ -166,7 +169,12 @@ export class WebcamInput {
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: cfg.videoWidth }, height: { ideal: cfg.videoHeight }, facingMode: 'user' },
+        video: {
+          width: { ideal: cfg.videoWidth },
+          height: { ideal: cfg.videoHeight },
+          frameRate: { ideal: cfg.cameraFps },
+          facingMode: 'user',
+        },
         audio: false,
       });
     } catch (err) {
@@ -313,15 +321,24 @@ export class WebcamInput {
   // ---------- Reading the camera ----------
 
   // Runs the tracker on the newest video frame (if there is a new one).
+  // The tracker is expensive, so it runs at most `detectFps` times a
+  // second; the hand is smoothed every frame in between (see update).
   _detect() {
     const v = this.video;
     if (!this.landmarker || v.readyState < 2 || !v.videoWidth) return;
     if (v.currentTime === this.lastVideoTime) return; // same frame as last time
+    const cfg = CONFIG.webcam;
+    const fps = this.lowQuality ? cfg.detectFpsLow : cfg.detectFps;
+    const now = performance.now();
+    // (A little slack, so a 30 fps camera isn't cut to 15 by timing jitter.)
+    if (now - this.lastDetectAt < (1000 / fps) * 0.85) return;
+    this.lastDetectAt = now;
     this.lastVideoTime = v.currentTime;
+    this.previewDirty = true;
 
     let result;
     try {
-      result = this.landmarker.detectForVideo(v, performance.now());
+      result = this.landmarker.detectForVideo(v, now);
     } catch (err) {
       if (!this.warnedDetect) { console.warn('Hand tracking failed on a frame.', err); this.warnedDetect = true; }
       return;
@@ -515,7 +532,11 @@ export class WebcamInput {
           ? 'The titan has lost sight of your hand. Raise it before the camera.'
           : 'Raise your hand before the camera.', 3.5);
       }
-      if (this.previewOn) this._drawPreview();
+      // Redraw the preview only when there is something new to show.
+      if (this.previewOn && this.previewDirty) {
+        this.previewDirty = false;
+        this._drawPreview();
+      }
       this._finishRecording();
     }
 
