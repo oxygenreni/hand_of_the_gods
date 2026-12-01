@@ -127,7 +127,43 @@ from the user's recorded samples in `gesture_samples/` (when they record some).
     blueprint: static site (publish `.`) + free Node web service (build runs the self-test). 
     `CONFIG.network {enabled:false, serverUrl placeholder, handSendRate}`. No `network.js` / matchmaking yet.
 
-⛔ Phase 2 (multiplayer) only starts when the user says **"Start Phase 2."**
+
+## Phase 2: online ROOMS (started 2026-12-01 at the user's request; built, awaiting the user's test)
+The user asked for a **lobby with rooms** instead of the spec's single shared world (spec §14):
+rooms of up to 4 (`CONFIG.network.maxPlayers`), open or locked with a 4-letter PIN (A–Z);
+the lobby lists every room (locked ones show 🔒 and ask for the PIN); the **host presses Start**;
+alone → vs AI, 2+ → humans only. Joining mid-round = watcher until the next round. The spec's other
+§14 rules were kept (AI-match approach countdown, leave → crumble / last human wins, offline fallback,
+numbers only, never video). The rules are commented one by one in `server/matchmaking.js`.
+- **Merge note:** rooms were first built on an outdated local copy, then re-applied on top of the
+  "optimization + multiplayer prep" commit (789a2c0). `js/powers.js` stays client-side. Lobby key is
+  **Esc** (L = quality). `CONFIG.network` (shared/config.js): `serverUrl` =
+  `wss://hand-of-the-titan-server.onrender.com` (the user's Render service, from render.yaml);
+  `localServerUrl` is used when the page runs on localhost/127.0.0.1.
+- **Server** (`server/server.js` lobby + messages + /health + 30 Hz room clock; `server/matchmaking.js`
+  Room). Authoritative: each room runs a `Simulation` (extended: `options.choosePlayers`,
+  `crumble(id)`, `endNow(winnerId)`, `restart()`; `_setUpAI` re-runs on every newRound). playerId comes from the connection, events
+  are whitelisted per type (`EVENT_FIELDS`), names cleaned, message budget 120/s, maxPayload 16 KB,
+  ping heartbeat. Messages: client → `name, list, create{name,pin}, join{roomId,pin,name}, leave,
+  start, event{e}, hand{h,m}`; server → `hello{you,rooms}, rooms, room{room}, error, left, notice,
+  game{you,world,s}, frame{world?,s,r}, hands{list}`.
+- **shared/sync.js:** `packWorld` (seed + players → browsers rebuild the identical layout with
+  createGameState), `packSnapshot` (belief, powers, rocks, storms, buildings as 2 letters each, only
+  changed cities), `applySnapshot`, `packHand/unpackHand/validHand` (67 numbers).
+- **round.js:** `RoundManager(state, {choosePlayers})` (server picks next round's players),
+  `endNow(state, winnerId)`, `restart(state)`, exported `crumbleCity(state, id)` (marks `player.gone`;
+  rules.tick/applyEvent/scoreRound skip gone players). `newRound` result carries `players`.
+- **powers.js:** `striking/grabSent/stormSent` flags so a press+release faster than the server's
+  answer still sends the cancel/throw (nothing gets stuck).
+- **Browser:** `js/network.js` (auto-reconnect), `js/online.js` (OnlineGame: state from server,
+  clock never steps back by a little (throw speed uses it), rocks extrapolated, remote hands
+  smoothed with `handSmoothing`), `js/lobby.js` + `#lobby` in index.html. main.js: `playAlone()` /
+  `useState(state, myId)`; online, events go to the server instead of sim.submit. Esc = lobby,
+  `#net-status` ("N gods present" / "no other gods answer…"). Start screen → mode → lobby.
+- Tests: Node e2e with the real server + simulated browsers (46 checks, scratchpad) and an
+  offline 400 s sim passed. The browser side (main.js, lobby UI) has NOT been run in a browser yet.
+- Not done yet: remote hands fade in / dissolve into ash (spec §14), Render deployment (user does
+  it; steps in README).
 
 ## How to work with this user (from spec §0 + session)
 - Artist, not an experienced programmer. Vibe-coded Creative Coding & Net Art final.
@@ -151,7 +187,7 @@ from the user's recorded samples in `gesture_samples/` (when they record some).
 everything renders by READING state.
 
 **Pure-logic files (no three.js, now in `/shared`):** `config.js`, `gameState.js`,
-`belief.js`, `rules.js` (+ `rules/`), `round.js`, `aiGod.js`, `handPoses.js`, `simulation.js`; plus `js/powers.js` (pure but client-only).
+`belief.js`, `rules.js` (+ `rules/`), `round.js`, `aiGod.js`, `handPoses.js`, `simulation.js`, `sync.js`; plus `js/powers.js` (pure but client-only).
 Every rule function returns a **results array** (e.g. `strike`, `fizzle`, `powerFailed`,
 `shieldOn/Off`, `nurtureOn/Off`, `rebuilt`, `roundEnd`, `crumbleStart`, `crumbled`, `newRound`,
 `roundStart`, `chargeStarted`). Visual and audio code only reacts to these.

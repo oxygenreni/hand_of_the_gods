@@ -62,6 +62,8 @@ export class MouseInput {
       if (e.button === 2) this.right = false;
     };
     this._onKey = (e, down) => {
+      // Typing in a text box (the lobby's name or PIN) is not a power.
+      if (down && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if (e.code === 'Space') { this.keys.space = down; e.preventDefault(); }
       if (e.code === 'KeyE') this.keys.e = down;
       if (e.code === 'KeyT') this.keys.t = down;

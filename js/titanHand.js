@@ -337,6 +337,12 @@ export class TitanHandRenderer {
     }
   }
 
+  // Removes every hand (a new round: colors may have changed with the city slots).
+  reset() {
+    for (const visual of this.visuals.values()) visual.dispose();
+    this.visuals.clear();
+  }
+
   // `hands` is a list of hand-data objects; `players` is the player list.
   // `state` (optional) is only read, to make charging hands glow.
   update(hands, players, dt, time, state = null) {

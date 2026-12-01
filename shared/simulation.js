@@ -7,9 +7,9 @@
 //   • the AI god (only when exactly one human is playing)
 //   • the round manager (timer, victory, crumble, regrow)
 //
-// Today the browser runs it (single-player against the AI god).
-// In Phase 2 the multiplayer server runs this SAME class, and the
-// browsers just send it their events and draw what it reports back.
+// Playing alone, the browser runs it. In an online room the server
+// runs this SAME class (server/matchmaking.js), and the browsers just
+// send it their events and draw what it reports back.
 //
 //   sim.submit(event)    → results   (a god did something)
 //   sim.step(dt, time)   → { results, hands }  (time passes; `hands`
@@ -17,23 +17,47 @@
 // =============================================================
 
 import { applyEvent, tick } from './rules.js';
-import { RoundManager } from './round.js';
+import { RoundManager, crumbleCity } from './round.js';
 import { AIGod } from './aiGod.js';
 
 export class Simulation {
-  constructor(state) {
+  // `options.choosePlayers` (online only): who plays the next round
+  // (see RoundManager in round.js).
+  constructor(state, options = {}) {
     this.state = state;
-    this.rounds = new RoundManager(state);
+    this.rounds = new RoundManager(state, options);
     this.ai = null;
     this._setUpAI();
   }
 
-  // The AI god only exists when there is exactly one human player.
+  // The AI god only exists when there is exactly one human player
+  // (and its city hasn't crumbled to ash).
   _setUpAI() {
     const humans = this.state.players.filter((p) => !p.isAI);
-    const aiPlayer = this.state.players.find((p) => p.isAI);
+    const aiPlayer = this.state.players.find((p) => p.isAI && !p.gone);
     this.ai = humans.length === 1 && aiPlayer ? new AIGod(aiPlayer.id) : null;
     if (this.ai) this.ai.reset(this.state);
+  }
+
+  // ---------- Online only (used by the server's rooms) ----------
+
+  // A god left the room mid-round: their city crumbles to ash.
+  crumble(playerId) {
+    const results = crumbleCity(this.state, playerId);
+    if (this.ai && this.ai.playerId === playerId) this.ai = null;
+    return results;
+  }
+
+  // End the round now; `winnerId` wins no matter the score.
+  endNow(winnerId) {
+    return this.rounds.endNow(this.state, winnerId);
+  }
+
+  // Straight to a fresh world for whoever is in the room now.
+  restart() {
+    const results = this.rounds.restart(this.state);
+    this._setUpAI();
+    return results;
   }
 
   // A god (human or AI) does something. Returns the rule results.
@@ -57,8 +81,9 @@ export class Simulation {
     const roundResults = this.rounds.update(this.state, dt);
     results.push(...roundResults);
 
-    // A new world was built: the AI god starts over in its new city.
-    if (this.ai && roundResults.some((r) => r.type === 'newRound')) this.ai.reset(this.state);
+    // A new world was built: the AI god starts over in its new city
+    // (online, the players may have changed: maybe there's no AI any more).
+    if (roundResults.some((r) => r.type === 'newRound')) this._setUpAI();
 
     return { results, hands };
   }

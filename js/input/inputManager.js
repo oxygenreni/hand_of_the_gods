@@ -103,6 +103,12 @@ export class InputManager {
     this.webcam.lowQuality = low;
   }
 
+  // Online, your god has the id the server gave you (it changes per room).
+  setPlayerId(id) {
+    this.mouse.playerId = id;
+    this.webcam.playerId = id;
+  }
+
   // Tells the mouse hand whether it holds a rock (it then shows a fist).
   setHoldingRock(holding) {
     this.mouse.holdingRock = holding;

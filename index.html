@@ -41,6 +41,43 @@
     </div>
   </div>
 
+  <!-- Lobby: play alone, or create / join a room of up to 4 gods -->
+  <div id="lobby" class="hidden">
+    <div class="lobby-panel">
+      <p class="eyebrow">the gathering of gods</p>
+      <h2>Lobby</h2>
+      <p id="lobby-status" class="lobby-status"></p>
+      <label class="lobby-field">Your name
+        <input id="lobby-name" type="text" autocomplete="off" spellcheck="false" placeholder="a nameless god" />
+      </label>
+
+      <div id="lobby-home">
+        <button id="lobby-solo" class="lobby-wide">Play alone against the Hollow God</button>
+        <div class="lobby-create">
+          <label class="lobby-check"><input id="lobby-lock" type="checkbox" /> Lock with a PIN</label>
+          <input id="lobby-pin" type="text" autocomplete="off" spellcheck="false" placeholder="ABCD" disabled />
+          <button id="lobby-create">Create a room</button>
+        </div>
+        <h3>Rooms</h3>
+        <div id="lobby-rooms"></div>
+      </div>
+
+      <div id="lobby-room" class="hidden">
+        <h3 id="room-name"></h3>
+        <p id="room-pin" class="lobby-note"></p>
+        <ul id="room-members"></ul>
+        <p id="room-hint" class="lobby-note"></p>
+        <div class="lobby-actions">
+          <button id="room-start">Begin the battle</button>
+          <button id="room-leave">Leave the room</button>
+        </div>
+      </div>
+
+      <p id="lobby-error" class="lobby-error"></p>
+      <button id="lobby-close" class="lobby-wide hidden">Back to the battle (Esc)</button>
+    </div>
+  </div>
+
   <!-- In-game HUD -->
   <div id="flash"></div>
   <div id="hud" class="hidden">
@@ -55,7 +92,8 @@
       <video playsinline muted></video>
       <canvas></canvas>
     </div>
-    <div id="help-hint">H — help</div>
+    <div id="help-hint">H — help · Esc — lobby</div>
+    <div id="net-status"></div>
     <div id="perf" class="hidden"></div>
   </div>
   <div id="message"></div>

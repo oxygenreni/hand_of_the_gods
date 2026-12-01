@@ -57,7 +57,8 @@ export function applyEvent(state, event) {
   if (!event || state.phase !== 'playing') return [];
   const player = getPlayer(state, event.playerId);
   const powers = state.powers[event.playerId];
-  if (!player || !powers) return [];
+  // A god who left the room mid-round can't do anything any more.
+  if (!player || !powers || player.gone) return [];
 
   switch (event.type) {
     case 'chargeStart':  return chargeStart(state, player, powers, event);
@@ -82,6 +83,7 @@ export function tick(state, dt) {
   const results = [];
 
   for (const player of state.players) {
+    if (player.gone) continue; // left the room mid-round: their city lies in ash
     const city = state.cities[player.id];
     const powers = state.powers[player.id];
 

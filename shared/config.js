@@ -414,14 +414,25 @@ export const CONFIG = {
     },
   },
 
-  // ---------- Network (Phase 2: online multiplayer) ----------
-  // Not used yet: the game is single-player until Phase 2 begins.
-  // When the server is deployed on Render, put its address here. It must
-  // start with wss:// (a secure connection), because the site uses https.
+  // ---------- Online play (Phase 2: rooms of up to 4 gods) ----------
   network: {
-    enabled: false,
-    serverUrl: 'wss://YOUR-SERVICE-NAME.onrender.com',
-    handSendRate: 15,           // hand updates sent per second (spec §14)
+    // THE ONE VALUE TO CHANGE if the server moves: its address on Render,
+    // starting with wss:// (a secure connection, because the site uses https).
+    serverUrl: 'wss://hand-of-the-titan-server.onrender.com',
+    // When the page runs on your own computer (Live Server), it looks for
+    // a server on your own computer instead, so you can test offline.
+    localServerUrl: 'ws://localhost:8080',
+    maxPlayers: 4,              // gods per room
+    pinLength: 4,               // letters in a room's PIN
+    maxNameLength: 16,          // letters in a god's name
+    maxRooms: 50,               // rooms the server allows at once
+    handRate: 15,               // hand updates sent per second
+    tickRate: 30,               // server game steps per second
+    snapshotRate: 15,           // state updates per second (more often when something happens)
+    handSmoothing: 14,          // how quickly other gods' hands catch up (higher = snappier)
+    approachSeconds: 10,        // "Another god approaches…" countdown (a match against the AI)
+    ashSeconds: 3,              // the AI god's city crumbling before the new round
+    reconnectSeconds: [1, 2, 4, 8, 15], // waits between reconnect tries (the last repeats)
   },
 };
 

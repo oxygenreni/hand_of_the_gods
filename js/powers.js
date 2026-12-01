@@ -22,6 +22,11 @@
 //
 // It only sends an event when something CHANGES (button pressed,
 // released, hand moved while nurturing), so it never spams the rules.
+//
+// Online, the server answers each press a moment later. So a quick
+// press-and-release can finish before the server has said "charging" or
+// "holding". The flags `striking`, `grabSent` and `stormSent` remember
+// what was asked for, so the release is still sent and nothing gets stuck.
 // =============================================================
 
 import { CONFIG, cityOuterRadius } from '../shared/config.js';
@@ -71,9 +76,11 @@ export class Powers {
     if (wantCharge && !this.wasCharging) {
       if (intent.grab && !powers.holding && rockUnder(state, x, z)) {
         this.grabbing = true;
+        this.grabSent = true;
         events.push({ type: 'grab', playerId: id, x, z });
       } else if (intent.strike) {
         this.grabbing = false;
+        this.striking = true;
         events.push({ type: 'chargeStart', playerId: id, targetX: x, targetZ: z });
       } else {
         this.grabbing = true; // a webcam fist over empty land: waiting for a rock
@@ -82,16 +89,18 @@ export class Powers {
     // A webcam fist that closed over empty land can still grab a rock it
     // moves over (the mouse can't: its press already started a charge).
     if (wantCharge && this.wasCharging && this.grabbing && intent.grab && !intent.strike &&
-        !powers.holding && rockUnder(state, x, z)) {
+        !powers.holding && !this.grabSent && rockUnder(state, x, z)) {
+      this.grabSent = true;
       events.push({ type: 'grab', playerId: id, x, z });
     }
     // ----- Release with a rock: throw it with the hand's momentum -----
     if (!wantCharge && this.wasCharging && this.grabbing) {
       this.grabbing = false;
-      if (powers.holding) {
+      if (powers.holding || this.grabSent) {
         const v = this.handVelocity();
         events.push({ type: 'throw', playerId: id, x, z, vx: v.x, vz: v.z });
       }
+      this.grabSent = false;
     }
     // ----- Release after charging: strike or fizzle -----
     if (!wantCharge && this.wasCharging && powers.charge) {
@@ -101,11 +110,16 @@ export class Powers {
         events.push({ type: 'chargeCancel', playerId: id });
         hints.push('Released too early: hold until the orb is full.');
       }
+    } else if (!wantCharge && this.wasCharging && this.striking) {
+      // Released before the server said "charging" (online): cancel it.
+      events.push({ type: 'chargeCancel', playerId: id });
     }
+    if (!wantCharge) this.striking = false;
     this.wasCharging = wantCharge;
 
     // ----- COMET STORM: press = start summoning, release = unleash or fizzle -----
     if (wantStorm && !this.wasStorm) {
+      this.stormSent = true;
       events.push({ type: 'stormStart', playerId: id, targetX: x, targetZ: z });
     }
     if (!wantStorm && this.wasStorm && powers.storm) {
@@ -115,7 +129,10 @@ export class Powers {
         events.push({ type: 'stormCancel', playerId: id });
         hints.push('Released too early: hold until the storm has gathered.');
       }
+    } else if (!wantStorm && this.wasStorm && this.stormSent) {
+      events.push({ type: 'stormCancel', playerId: id }); // released before the server answered
     }
+    if (!wantStorm) this.stormSent = false;
     this.wasStorm = wantStorm;
 
     // ----- SHIELD: pressing raises a short burst (it drops by itself) -----
@@ -180,6 +197,7 @@ export class Powers {
   reset() {
     this.wasCharging = this.wasShielding = this.wasNurturing = this.wasStorm = false;
     this.grabbing = false;
+    this.striking = this.grabSent = this.stormSent = false;
     this.samples = [];
     this.lastNurtureX = 0;
     this.lastNurtureZ = 0;

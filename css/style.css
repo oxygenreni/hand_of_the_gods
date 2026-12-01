@@ -375,3 +375,118 @@ h1 {
   background: #0b0706;
   z-index: 20;
 }
+
+/* ---------- Lobby (rooms of up to 4 gods) ---------- */
+#lobby {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: radial-gradient(ellipse at 50% 40%, rgba(20, 10, 8, 0.3), rgba(5, 3, 3, 0.8));
+  z-index: 12;
+}
+.lobby-panel {
+  width: min(560px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 26px 28px;
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.6);
+}
+.lobby-panel h2, .lobby-panel h3 {
+  font-family: var(--title-font);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  margin: 0 0 0.6rem;
+}
+.lobby-panel h2 { font-size: 1.6rem; color: #f4e7d4; }
+.lobby-panel h3 { font-size: 0.9rem; color: var(--ink-dim); margin-top: 1.4rem; }
+.lobby-status { font-size: 1.05rem; margin: 0 0 1rem; }
+.lobby-status.offline { color: var(--ember); font-style: italic; }
+.lobby-note { color: var(--ink-dim); font-size: 1rem; margin: 0.4rem 0; }
+.lobby-error { color: #ff7a5c; min-height: 1.2em; margin: 0.8rem 0 0; }
+.lobby-empty { color: var(--ink-dim); font-style: italic; margin: 0.3rem 0; }
+
+.lobby-panel button {
+  font-family: var(--title-font);
+  font-size: 0.78rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: rgba(20, 12, 10, 0.7);
+  border: 1px solid var(--line);
+  padding: 10px 14px;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.lobby-panel button:hover:not(:disabled), .lobby-panel button:focus-visible {
+  border-color: var(--ember);
+  box-shadow: 0 0 16px rgba(255, 120, 50, 0.3);
+  outline: none;
+}
+.lobby-panel button:disabled { opacity: 0.45; cursor: default; }
+.lobby-wide { width: 100%; margin-top: 0.6rem; }
+
+.lobby-panel input[type="text"], .lobby-pin-entry input {
+  font-family: var(--title-font);
+  font-size: 0.95rem;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+}
+.lobby-panel input:focus { outline: none; border-color: var(--ember); }
+.lobby-panel input:disabled { opacity: 0.4; }
+.lobby-field { display: flex; flex-direction: column; gap: 6px; color: var(--ink-dim); font-size: 1rem; }
+#lobby-pin, .lobby-pin-entry input { width: 5.5em; text-transform: uppercase; text-align: center; }
+
+.lobby-create { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 0.9rem; }
+.lobby-check { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.lobby-create button { margin-left: auto; }
+
+#lobby-rooms { display: flex; flex-direction: column; gap: 8px; }
+.lobby-room-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.25);
+}
+.lobby-room-info { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.lobby-room-name { font-family: var(--title-font); letter-spacing: 0.08em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby-room-meta { color: var(--ink-dim); font-size: 0.95rem; }
+.lobby-pin-entry { display: flex; gap: 8px; width: 100%; justify-content: flex-end; }
+
+#room-members { list-style: none; padding: 0; margin: 0.8rem 0; display: flex; flex-direction: column; gap: 6px; }
+#room-members li {
+  font-family: var(--title-font);
+  letter-spacing: 0.08em;
+  padding: 8px 12px;
+  border-left: 3px solid var(--player-color);
+  background: rgba(0, 0, 0, 0.3);
+}
+.lobby-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 0.8rem; }
+
+/* "N gods present" / "no other gods answer…" (bottom center) */
+#net-status {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--title-font);
+  font-size: 0.72rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  background: rgba(10, 6, 5, 0.5);
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  white-space: nowrap;
+}
+#net-status:empty { display: none; }
+.belief.departed { opacity: 0.4; }

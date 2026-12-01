@@ -27,6 +27,40 @@ If the camera is denied or missing, the game tells you and switches to the mouse
 Press **M** at any time to switch modes. The current mode is shown in a corner label, and
 **H** opens the help overlay for whichever mode you are using.
 
+Next comes the **lobby**:
+
+- **Play alone against the Hollow God**: the classic 1 v 1 against the AI god (works offline too).
+- **Create a room**: other gods can join it, up to **4 gods** in a room. Tick **Lock with a PIN**
+  to make it private with a 4-letter PIN (the game suggests one; you can type your own). Tell
+  the PIN to the friends you invite. Leave it unticked and anyone can join.
+- **Rooms**: every room is listed with how many gods are inside and whether a battle has
+  started. A locked room (🔒) asks for its PIN.
+
+In your room, the **host** (whoever created it) presses **Begin the battle**. If you begin
+alone, you face the AI god. With two or more gods there is **no AI god**: only humans.
+Press **Esc** during a battle to open the lobby again (for example to leave the room).
+
+### Online rules
+| Situation | What happens |
+|---|---|
+| The host begins alone | 1 v 1 against the AI god |
+| 2–4 gods begin | Humans only, never any AI |
+| A 2nd god joins during a match against the AI | *"Another god approaches…"*, a 10-second countdown, the AI god's city crumbles to ash, then a new round with the humans |
+| A god joins a humans-only battle mid-round | They watch *"at the edge of the abyss"* and get a city at the next round |
+| A god leaves and 2+ remain | Their city crumbles to ash and the round continues |
+| A god leaves and only 1 remains | That god wins the round, then the next round is against the AI god |
+| The host leaves | The next god in the room becomes the host |
+| A 5th god tries to join | Refused: the room is full |
+
+Each new round builds the world for the number of gods playing (2, 3 or 4 cities around the
+abyss), and your camera always looks out from your own city.
+
+> *Only hand coordinates are shared between players. Never video.*
+
+If the online server can't be reached (it may be asleep, see below), the lobby says
+*"no other gods answer…"*. You can still play alone, and it keeps trying quietly in the
+background. Once it connects, the room list appears.
+
 ### Controls: webcam mode
 
 | Gesture | What it does |
@@ -43,6 +77,7 @@ Press **M** at any time to switch modes. The current mode is shown in a corner l
 | **G** · **1**–**6** | Show the gesture numbers · record a gesture (see "Tuning the gestures") |
 | **M** / **H** / **P** | Switch to mouse / show help / show the frame rate |
 | **L** | Low / high quality (low = no glow or shadows, fewer particles; for slower computers) |
+| **Esc** | Open the lobby (rooms of up to 4 gods) |
 
 Tips: good, even light on your hand works best. Keep your whole hand in view of the camera,
 and hold it about an arm's length away. Either hand works.
@@ -61,6 +96,7 @@ and hold it about an arm's length away. Either hand works.
 | Hold **E** / release **E** | Charge / strike (keyboard alternative) |
 | **M** / **H** / **P** | Switch to webcam / show help / show the frame rate |
 | **L** | Low / high quality (low = no glow or shadows, fewer particles; for slower computers) |
+| **Esc** | Open the lobby (rooms of up to 4 gods) |
 
 Even in mouse mode, the hand is fully animated: it points as you charge, closes into a fist
 around a rock, turns palm-down when shielding, and breathes when idle.
@@ -223,20 +259,22 @@ effect strength. You can change the feel of the game without touching any other 
 | File | What it does |
 |---|---|
 | `index.html`, `css/style.css` | The page, start screen and on-screen interface |
-| `js/main.js` | Starts everything and runs the loop each frame |
+| `js/main.js` | Starts everything and runs the loop each frame (alone or online) |
 | `shared/config.js` | **Every tunable number** |
 | `shared/rules.js` + `shared/rules/` | All the game rules (no drawing code), split by topic: strike and shield, nurture and growth, rocks, fire, Comet Storm |
-| `shared/simulation.js` | One running match: rules + AI god + rounds (the browser runs it today; the server will in Phase 2) |
+| `shared/simulation.js` | One running match: rules + AI god + rounds (the browser runs it alone; the server runs it for each room) |
 | `shared/gameState.js`, `shared/belief.js`, `shared/round.js` | Game data, belief income, rounds |
 | `shared/aiGod.js`, `shared/handPoses.js` | The computer-controlled rival god, and the preset hand poses |
+| `shared/sync.js` | Packs the game state into small messages for online play |
 | `js/powers.js` | Turns hand gestures into power events |
+| `js/network.js`, `js/online.js`, `js/lobby.js` | The connection, the online game, the lobby screen |
 | `js/scene.js`, `js/world.js`, `js/city.js`, `js/inhabitants.js` | Camera, sky, abyss, cities, people |
 | `js/titanHand.js` | Draws the giant hands and their shadows |
 | `js/effects.js` + `js/effects/` | Visual effects, split by topic (particles, strike, storm, rocks and fire, each god's orb and dome) |
 | `js/audio.js` | Synthesized sound |
 | `js/ui.js` | Start screen, belief bars, timer, messages, help |
 | `js/input/` | Webcam tracking, mouse controls, aiming |
-| `server/` | The multiplayer server (being prepared for Phase 2) and a self-test of the shared rules |
+| `server/server.js`, `server/matchmaking.js` | The online server: the lobby, and the rules for rooms (`selfTest.js` checks the shared rules) |
 | `render.yaml` | How Render hosts the game and the server |
 
 ---
@@ -261,6 +299,32 @@ Settings → Pages → deploy from the `main` branch.)
 automatic resolution, it switches to low quality by itself.
 
 It works best in an up-to-date **Chrome, Edge or Firefox** on a laptop or desktop with WebGL.
+
+### The online server (rooms)
+
+Online rooms need a small server (`/server`, Node.js + the `ws` library). The game runs the
+rules on the server, so no browser can cheat.
+
+**Test it on your own computer:**
+
+1. Install **Node.js** (the LTS version from nodejs.org) if you don't have it.
+2. In VS Code open a terminal (**Terminal → New Terminal**), then type:
+   `cd server`, then `npm install` (only the first time), then `npm start`.
+   It says *"listening on port 8080"*. Leave it running.
+3. Open the game with **Live Server**. On your own computer the page looks for the server on
+   your own computer automatically.
+4. Open a second window as a **private window** (Ctrl+Shift+N in Chrome/Edge) at the same
+   address. Create a room in one, join it in the other. Up to 4 windows can play.
+
+**Online:** the server runs on Render as the `hand-of-the-titan-server` service from
+`render.yaml` (see above), at `wss://hand-of-the-titan-server.onrender.com`. That address is
+`network.serverUrl` in `shared/config.js`; change it there if the server ever moves. Every push
+to `main` runs the self-test and then restarts the server with the new code. Opening the
+server's address in a browser just shows one line of text: that is normal.
+
+Render's free servers fall asleep after about 15 minutes without visitors. The first visitor
+afterwards waits up to a minute while it wakes up (the lobby shows *"no other gods answer…"*
+until then).
 
 ---
 

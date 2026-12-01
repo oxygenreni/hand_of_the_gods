@@ -18,6 +18,7 @@ const HELP = {
     ['Rest over damage', 'Your hand rebuilds your own city by itself'],
     ['Hold E / release E', 'Charge / strike (keyboard)'],
     ['M', 'Switch to webcam / mouse'],
+    ['Esc', 'Open the lobby (rooms of up to 4 gods)'],
     ['H / P', 'Show / hide this help · the frame rate'],
     ['L', 'Low / high quality (low = for slower computers)'],
   ],
@@ -33,6 +34,7 @@ const HELP = {
     ['C', 'Show / hide the webcam preview'],
     ['G · 1–6', 'Gesture numbers · record a gesture (1 open 2 fist 3 point 4 two 5 relaxed 6 other)'],
     ['M', 'Switch to webcam / mouse'],
+    ['Esc', 'Open the lobby (rooms of up to 4 gods)'],
     ['H / P', 'Show / hide this help · the frame rate'],
     ['L', 'Low / high quality (low = for slower computers)'],
   ],
@@ -167,7 +169,9 @@ export class UI {
       bar.fill.style.width = `${pct}%`;
       setText(bar.value, String(Math.floor(player.belief)));
       const people = Math.floor(state?.cities[player.id]?.population ?? 0);
-      setText(bar.people, `${people.toLocaleString()} worshippers`);
+      // A god who left the room mid-round: their city lies in ash.
+      bar.el.classList.toggle('departed', !!player.gone);
+      setText(bar.people, player.gone ? 'departed' : `${people.toLocaleString()} worshippers`);
     }
   }
 
@@ -226,6 +230,12 @@ export class UI {
     bar.el.classList.remove('failed');
     void bar.el.offsetWidth; // restart the CSS animation
     bar.el.classList.add('failed');
+  }
+
+  // ---------- Online status (bottom center) ----------
+  // e.g. "3 gods present" or "no other gods answer…". Empty text hides it.
+  setNetStatus(text) {
+    setText(document.getElementById('net-status'), text);
   }
 
   // ---------- Performance readout (P) ----------

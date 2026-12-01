@@ -20,6 +20,7 @@ import { inFinalPhase } from './rules.js';
 // you the round. Returns { winnerId (null on a tie), scores }.
 export function scoreRound(state) {
   const scores = state.players
+    .filter((p) => !p.gone) // gods who left the room are not scored
     .map((p) => ({
       playerId: p.id,
       name: p.name,
@@ -28,14 +29,77 @@ export function scoreRound(state) {
     }))
     .sort((a, b) => b.worshippers - a.worshippers);
   const tie = scores.length > 1 && scores[0].worshippers === scores[1].worshippers;
-  return { winnerId: tie ? null : scores[0].playerId, scores };
+  return { winnerId: tie || !scores.length ? null : scores[0].playerId, scores };
+}
+
+// A god LEFT the room mid-round (online only). Their powers stop, any rock
+// in their hand vanishes, and their whole city crumbles to ash. The player
+// stays in the list (marked `gone`) until the round ends, so nothing that
+// points at their city breaks; rules.js and scoreRound() skip them.
+export function crumbleCity(state, playerId) {
+  const results = [];
+  const player = state.players.find((p) => p.id === playerId);
+  const city = state.cities[playerId];
+  if (!player || player.gone || !city) return results;
+  player.gone = true;
+  stopPowers(state, player, results);
+  for (const rock of state.rocks || []) {
+    if (rock.heldBy === playerId) Object.assign(rock, { state: 'gone', heldBy: null, respawnAt: state.time + CONFIG.rocks.respawnSeconds });
+  }
+  for (const b of city.buildings) {
+    if (b.state === 'unbuilt' || b.state === 'ruined') continue;
+    b.state = 'ruined';
+    b.progress = 0;
+    b.fire = null;
+    b.growing = false;
+    results.push({ type: 'crumbled', x: b.x, z: b.z });
+  }
+  city.population = 0;
+  results.push({ type: 'cityCrumbled', playerId });
+  return results;
+}
+
+// Every power a god has going stops (and says so, so sounds stop too).
+function stopPowers(state, player, results) {
+  const powers = state.powers[player.id];
+  if (!powers) return;
+  if (powers.charge) results.push({ type: 'fizzle', playerId: player.id });
+  if (powers.shield) results.push({ type: 'shieldOff', playerId: player.id });
+  if (powers.nurture) results.push({ type: 'nurtureOff', playerId: player.id });
+  if (powers.storm) results.push({ type: 'stormFizzle', playerId: player.id });
+  powers.charge = null;
+  powers.shield = false;
+  powers.nurture = null;
+  powers.holding = null;
+  powers.storm = null;
 }
 
 export class RoundManager {
-  constructor(state) {
+  // `choosePlayers(state)` (optional, used by the online server) returns
+  // the player list for the NEXT round: who is in the room right now.
+  // Without it (single-player) the same players play every round.
+  constructor(state, { choosePlayers = null } = {}) {
     state.round = { number: 1, timeLeft: CONFIG.round.lengthSeconds };
     this.phaseTime = 0;     // seconds spent in the current phase
     this.crumbleQueue = []; // buildings still waiting to crumble
+    this.choosePlayers = choosePlayers;
+  }
+
+  // Ends the round right now (online: the last rival left the room).
+  // `winnerId` wins no matter the score. Returns the results.
+  endNow(state, winnerId = null) {
+    const results = [];
+    if (state.phase === 'playing') this._endRound(state, results, winnerId);
+    return results;
+  }
+
+  // Skips straight to a fresh world for whoever is in the room now
+  // (online: a second god arrived during a match against the AI).
+  restart(state) {
+    const results = [];
+    for (const player of state.players) stopPowers(state, player, results);
+    this._newWorld(state, results);
+    return results;
   }
 
   update(state, dt) {
@@ -97,20 +161,9 @@ export class RoundManager {
     return results;
   }
 
-  _endRound(state, results) {
+  _endRound(state, results, forcedWinner = null) {
     // Every power in progress stops.
-    for (const player of state.players) {
-      const powers = state.powers[player.id];
-      if (powers.charge) results.push({ type: 'fizzle', playerId: player.id });
-      if (powers.shield) results.push({ type: 'shieldOff', playerId: player.id });
-      if (powers.nurture) results.push({ type: 'nurtureOff', playerId: player.id });
-      powers.charge = null;
-      powers.shield = false;
-      powers.nurture = null;
-      powers.holding = null;
-      if (powers.storm) results.push({ type: 'stormFizzle', playerId: player.id });
-      powers.storm = null;
-    }
+    for (const player of state.players) stopPowers(state, player, results);
     // Storms and comets stop; fires go out.
     state.storms = [];
     state.comets = [];
@@ -121,7 +174,9 @@ export class RoundManager {
     for (const rock of state.rocks || []) {
       if (rock.state === 'held' || rock.state === 'flying') rock.state = 'gone';
     }
-    const { winnerId, scores } = scoreRound(state);
+    const score = scoreRound(state);
+    const scores = score.scores;
+    const winnerId = forcedWinner ?? score.winnerId;
     state.phase = 'victory';
     this.phaseTime = 0;
     results.push({ type: 'roundEnd', number: state.round.number, winnerId, scores });
@@ -145,6 +200,8 @@ export class RoundManager {
 
   // A fresh layout for the current players, starting as rubble.
   _newWorld(state, results) {
+    // Online: the next round is for whoever is in the room now.
+    if (this.choosePlayers) state.players = this.choosePlayers(state);
     for (const player of state.players) player.belief = CONFIG.belief.start;
     const fresh = createGameState({ players: state.players, seed: randomSeed() });
     state.seed = fresh.seed;
@@ -162,6 +219,7 @@ export class RoundManager {
     state.round.timeLeft = CONFIG.round.lengthSeconds;
     state.phase = 'regrow';
     this.phaseTime = 0;
-    results.push({ type: 'newRound', number: state.round.number });
+    // `players` lets the online clients know who is in the new world.
+    results.push({ type: 'newRound', number: state.round.number, players: state.players.map((p) => p.id) });
   }
 }
