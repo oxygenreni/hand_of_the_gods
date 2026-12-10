@@ -1,6 +1,6 @@
 // =============================================================
 // world.js — arranges the 2, 3 or 4 cities in a ring around the
-// abyss, builds the ash plains they stand on, and owns each city's
+// abyss, builds the grassy plains they stand on, and owns each city's
 // visuals and inhabitants.
 // =============================================================
 
@@ -18,6 +18,7 @@ export class World {
     scene.add(this.group);
     this.landscape = null;            // the land (only rebuilt if the layout changes)
     this.landscapeKey = '';
+    this.quality = 'high';            // 'high' or 'low' (LOW draws less grass)
     this.build(gameState);
   }
 
@@ -70,24 +71,21 @@ export class World {
         this.landscape.dispose();
       }
       this.landscape = new Landscape(this.cityCenters);
+      this.landscape.setQuality(this.quality);
       this.scene.add(this.landscape.group);
       this.landscapeKey = key;
     }
 
     // A raised stone platform beneath each city (wide enough for its growth ring).
     for (const player of this.gameState.players) {
-      const c = this.gameState.cities[player.id];
-      const tint = new THREE.Color(0x2a2522).lerp(new THREE.Color(player.color), 0.06);
-      const plaza = new THREE.Mesh(
-        // Deep enough that its sides reach into the ground, even where the
-        // land slopes down toward the abyss.
-        new THREE.CylinderGeometry(cityOuterRadius() + 1.2, cityOuterRadius() + 2.4, 5, 72),
-        new THREE.MeshStandardMaterial({ color: tint, roughness: 0.95 })
-      );
-      plaza.position.set(c.centerX, w.plazaHeight - 2.5, c.centerZ);
-      plaza.receiveShadow = true;
-      this.group.add(plaza);
+      this.group.add(makePlaza(this.gameState.cities[player.id], player.color));
     }
+  }
+
+  // LOW quality draws less grass (the rest of the land is cheap already).
+  setQuality(level) {
+    this.quality = level;
+    this.landscape?.setQuality(level);
   }
 
   // The angle (around the abyss) of a player's city.
@@ -134,4 +132,166 @@ export class World {
     });
     this.group.clear();
   }
+}
+
+
+// ---------- The stone platform under each city ----------
+// Its top is paved: rings of flagstones, the pale ring road and radial
+// streets (painted once onto a canvas and shared by every city), with a
+// row of low kerb stones around the edge.
+
+let plazaTexture = null; // painted once, kept for the whole game
+
+function paintPlaza(radius) {
+  const c = CONFIG.city;
+  const size = CONFIG.landscape.plazaTextureSize;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d');
+  const perUnit = size / (2 * radius);
+  const mid = size / 2;
+  // Repeatable random numbers, so the paving looks the same every time.
+  let seed = 12345;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+  g.fillStyle = 'rgb(95,95,95)'; // the joints between the stones
+  g.fillRect(0, 0, size, size);
+
+  // Flagstones in rings around the shrine.
+  const gap = Math.max(1, perUnit * 0.07);
+  for (let r = c.shrineClearRadius; r < radius; r += 1.05) {
+    const stones = Math.ceil((Math.PI * 2 * (r + 0.5)) / 1.4);
+    const turn = rand() * Math.PI * 2;
+    for (let k = 0; k < stones; k++) {
+      const a0 = turn + (k / stones) * Math.PI * 2;
+      const a1 = turn + ((k + 1) / stones) * Math.PI * 2;
+      const v = 125 + Math.floor(rand() * 50);
+      g.fillStyle = `rgb(${v},${v - 2},${v - 5})`;
+      g.beginPath();
+      g.arc(mid, mid, (r + 1.05) * perUnit - gap / 2, a0, a1 - gap / ((r + 1) * perUnit));
+      g.arc(mid, mid, r * perUnit + gap / 2, a1 - gap / ((r + 1) * perUnit), a0, true);
+      g.closePath();
+      g.fill();
+    }
+  }
+  // The shrine's own plaza: pale concentric rings.
+  for (let r = c.shrineClearRadius; r > 0.4; r -= 0.6) {
+    const v = 160 + Math.floor(rand() * 30);
+    g.fillStyle = `rgb(${v},${v - 2},${v - 6})`;
+    g.beginPath();
+    g.arc(mid, mid, r * perUnit - gap / 2, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgb(110,108,104)';
+    g.lineWidth = gap * 0.7;
+    g.stroke();
+  }
+
+  // Streets: a dark kerb line, then pale worn paving with cross joints.
+  g.lineCap = 'butt';
+  const street = (draw, halfWidth) => {
+    g.strokeStyle = 'rgb(80,78,75)';
+    g.lineWidth = (halfWidth * 2 + 0.3) * perUnit;
+    draw();
+    g.strokeStyle = 'rgb(205,200,192)';
+    g.lineWidth = halfWidth * 2 * perUnit;
+    draw();
+  };
+  const radials = [];
+  for (let i = 0; i < c.radialStreets; i++) radials.push((i / c.radialStreets) * Math.PI * 2);
+  for (const a of radials) {
+    street(() => {
+      g.beginPath();
+      g.moveTo(mid + Math.cos(a) * c.shrineClearRadius * perUnit, mid + Math.sin(a) * c.shrineClearRadius * perUnit);
+      g.lineTo(mid + Math.cos(a) * radius * perUnit, mid + Math.sin(a) * radius * perUnit);
+      g.stroke();
+    }, c.streetHalfWidth);
+  }
+  street(() => {
+    g.beginPath();
+    g.arc(mid, mid, c.ringRoadRadius * perUnit, 0, Math.PI * 2);
+    g.stroke();
+  }, c.ringRoadHalfWidth);
+  // Cross joints in the street paving.
+  g.strokeStyle = 'rgba(120,116,110,0.8)';
+  g.lineWidth = Math.max(1, perUnit * 0.05);
+  for (const a of radials) {
+    const nx = -Math.sin(a) * c.streetHalfWidth * perUnit, nz = Math.cos(a) * c.streetHalfWidth * perUnit;
+    for (let r = c.shrineClearRadius + 0.8; r < radius; r += 0.8) {
+      const x = mid + Math.cos(a) * r * perUnit, z = mid + Math.sin(a) * r * perUnit;
+      g.beginPath(); g.moveTo(x - nx, z - nz); g.lineTo(x + nx, z + nz); g.stroke();
+    }
+  }
+
+  // Grit, and a darker band of weathering at the platform's edge.
+  for (let i = 0; i < 7000; i++) {
+    const v = 90 + Math.floor(rand() * 110);
+    g.fillStyle = `rgba(${v},${v},${v},0.5)`;
+    g.fillRect(rand() * size, rand() * size, 1 + rand() * 2, 1 + rand() * 2);
+  }
+  const edge = g.createRadialGradient(mid, mid, (radius - 2.5) * perUnit, mid, mid, radius * perUnit);
+  edge.addColorStop(0, 'rgba(0,0,0,0)');
+  edge.addColorStop(1, 'rgba(0,0,0,0.4)');
+  g.fillStyle = edge;
+  g.fillRect(0, 0, size, size);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.NoColorSpace; // multiplied with the stone color, like the roads
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function makePlaza(cityState, ownerColor) {
+  const w = CONFIG.world;
+  const radius = cityOuterRadius() + 1.2;
+  if (!plazaTexture) plazaTexture = paintPlaza(radius);
+  const group = new THREE.Group();
+  group.position.set(cityState.centerX, 0, cityState.centerZ);
+
+  // The sides: deep enough to reach into the ground, even where the land
+  // slopes down toward the abyss.
+  const sideTint = new THREE.Color(0x2a2522).lerp(new THREE.Color(ownerColor), 0.06);
+  const side = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius + 1.2, 5, 96, 1, true),
+    new THREE.MeshStandardMaterial({ color: sideTint, roughness: 0.95 })
+  );
+  side.position.y = w.plazaHeight - 2.5;
+  side.receiveShadow = true;
+  group.add(side);
+
+  // The paved top. Its texture coordinates follow the canvas painting.
+  const top = new THREE.CircleGeometry(radius, 96).rotateX(-Math.PI / 2);
+  const pos = top.attributes.position, uv = top.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(i, pos.getX(i) / (2 * radius) + 0.5, 0.5 - pos.getZ(i) / (2 * radius));
+  }
+  const topMesh = new THREE.Mesh(top, new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0x524a43).lerp(new THREE.Color(ownerColor), 0.06),
+    map: plazaTexture,
+    roughness: 0.92,
+  }));
+  topMesh.position.y = w.plazaHeight;
+  topMesh.receiveShadow = true;
+  group.add(topMesh);
+
+  // Kerb stones around the edge, slightly uneven (one instanced mesh).
+  const n = Math.round((Math.PI * 2 * radius) / 1.45);
+  const kerb = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshStandardMaterial({ color: sideTint.clone().multiplyScalar(1.5), roughness: 0.95 }),
+    n
+  );
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const jitter = Math.sin(i * 12.9898) * 0.5 + 0.5; // repeatable 0..1
+    const h = 0.28 + jitter * 0.14;
+    p.set(Math.cos(a) * (radius - 0.3), w.plazaHeight + h / 2, Math.sin(a) * (radius - 0.3));
+    q.setFromAxisAngle(up, -a + (jitter - 0.5) * 0.08);
+    s.set(0.5, h, 1.25);
+    kerb.setMatrixAt(i, m.compose(p, q, s));
+  }
+  kerb.receiveShadow = true;
+  group.add(kerb);
+  return group;
 }

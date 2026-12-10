@@ -9,10 +9,14 @@
 
 import * as THREE from 'three';
 import { CONFIG } from '../shared/config.js';
+import { personShape } from './models.js';
 
-const PERSON = new THREE.CapsuleGeometry(0.09, 0.2, 2, 6).translate(0, 0.19, 0);
-const personMaterial = new THREE.MeshBasicMaterial({ color: 0xe6c79a });
+// A tiny robed figure (see models.js), shared by every city. Each person
+// gets a robe color from this list (multiplied with the material color).
+const PERSON = personShape();
+const personMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
 personMaterial.userData.shared = true;
+const ROBE_COLORS = ['#e6c79a', '#d9b27c', '#f0dcb8', '#c99a6b', '#e8d2a8'];
 
 // Wraps an angle into the range -PI..PI.
 function wrapAngle(a) {
@@ -32,8 +36,16 @@ export class Inhabitants {
     for (let i = 0; i < c.radialStreets; i++) this.streetAngles.push((i / c.radialStreets) * Math.PI * 2);
 
     this.count = cfg.perCity;
-    this.mesh = new THREE.InstancedMesh(PERSON, personMaterial, this.count);
+    // A light copy that shares the figure's buffers (world.js disposes each
+    // round's geometries, and the shared figure must survive that).
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', PERSON.attributes.position);
+    this.mesh = new THREE.InstancedMesh(geometry, personMaterial, this.count);
     this.mesh.frustumCulled = false;
+    const robe = new THREE.Color();
+    for (let i = 0; i < this.count; i++) {
+      this.mesh.setColorAt(i, robe.set(ROBE_COLORS[i % ROBE_COLORS.length]));
+    }
     this.mesh.position.set(cityState.centerX, 0, cityState.centerZ);
     this.dummy = new THREE.Object3D();
 

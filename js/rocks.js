@@ -17,32 +17,58 @@
 import * as THREE from 'three';
 import { CONFIG } from '../shared/config.js';
 import { rockUnder, predictRockLanding } from '../shared/rules.js';
+import { addRockSurface } from './rockSurface.js';
 
 // Colors of the landing marker.
 const MARK_RIVAL = new THREE.Color(1.6, 0.25, 0.12);
 const MARK_FIELD = new THREE.Color(0.75, 0.7, 0.65);
 const MARK_ABYSS = new THREE.Color(0.35, 0.12, 0.06);
 
-// Same smooth hash as the terrain, so each rock gets its own lumps.
+// Same hash as the terrain: a repeatable "random" number for a point.
 function hash3(x, y, z) {
   const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
   return s - Math.floor(s);
 }
+// Smooth 3D noise (the hash, blended between whole-number points).
+function noise3(x, y, z) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  const fx = x - ix, fy = y - iy, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy), uz = fz * fz * (3 - 2 * fz);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const plane = (k) => lerp(
+    lerp(hash3(ix, iy, k), hash3(ix + 1, iy, k), ux),
+    lerp(hash3(ix, iy + 1, k), hash3(ix + 1, iy + 1, k), ux), uy);
+  return lerp(plane(iz), plane(iz + 1), uz);
+}
 
-// A lumpy stone: a ball with every corner pushed in or out a little.
-// Corners at the same spot move the same way, so the surface stays closed.
+// A boulder: a finely divided ball pushed in and out by smooth lumps
+// and small chips, then sliced flat in two places (like stone split
+// from a cliff). Corners at the same spot move the same way, so the
+// surface stays closed. The faces are shaded sharply, like split stone.
 function makeRockGeometry(seed) {
-  const geometry = new THREE.IcosahedronGeometry(1, 1);
+  const geometry = new THREE.IcosahedronGeometry(1, 3);
   const pos = geometry.attributes.position;
   const v = new THREE.Vector3();
+  // Two "cleavage planes" for this rock.
+  const cuts = [0, 1].map((k) => ({
+    n: new THREE.Vector3(Math.sin(seed * 3.1 + k * 2.4), Math.cos(seed * 1.7 + k) * 0.6, Math.cos(seed * 2.3 + k * 2.4)).normalize(),
+    d: 0.72 + 0.1 * Math.sin(seed + k * 5),
+  }));
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    const k = 0.72 + 0.5 * hash3(v.x * 3.1 + seed, v.y * 3.1, v.z * 3.1 - seed);
+    const k = 0.8
+      + 0.32 * noise3(v.x * 1.6 + seed, v.y * 1.6, v.z * 1.6 - seed)
+      + 0.12 * noise3(v.x * 4.5 - seed, v.y * 4.5 + seed, v.z * 4.5)
+      + 0.05 * hash3(v.x * 9.1 + seed, v.y * 9.1, v.z * 9.1);
     v.multiplyScalar(k);
+    for (const cut of cuts) {
+      const over = v.dot(cut.n) - cut.d;
+      if (over > 0) v.addScaledVector(cut.n, -over * 0.9);
+    }
     v.y *= 0.75; // a bit flatter than round
     pos.setXYZ(i, v.x, v.y, v.z);
   }
-  geometry.computeVertexNormals(); // faceted, like split stone
+  geometry.computeVertexNormals();
   return geometry;
 }
 
@@ -169,10 +195,12 @@ export class RockRenderer {
   _create(rock) {
     let seed = 0;
     for (const ch of rock.id) seed = (seed * 31 + ch.charCodeAt(0)) % 1000;
-    const material = new THREE.MeshStandardMaterial({
+    // The same rocky surface as the boulders, stuck to the rock itself
+    // (`local`), so the pattern tumbles along when it is thrown.
+    const material = addRockSurface(new THREE.MeshStandardMaterial({
       color: CONFIG.rocks.color, roughness: 0.95, metalness: 0.05, flatShading: true,
       emissive: 0x000000, emissiveIntensity: 0,
-    });
+    }), { local: true, scale: 1.1 });
     const mesh = new THREE.Mesh(makeRockGeometry(seed * 0.37), material);
     mesh.castShadow = true;
     mesh.receiveShadow = true;

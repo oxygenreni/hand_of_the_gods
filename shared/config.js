@@ -206,36 +206,81 @@ export const CONFIG = {
 
   // ---------- World layout ----------
   world: {
-    abyssRadius: 16,            // radius of the glowing pit in the middle
+    abyssRadius: 16,            // radius of the deep chasm in the middle
     abyssDepth: 50,             // how deep the pit goes
     // Distance from the abyss center to each city center, by player count.
     cityRingRadius: { 2: 42, 3: 48, 4: 54 },
     cityRadius: 17,             // how far buildings spread from the shrine
     plazaHeight: 0.4,           // height of the stone platform cities sit on
-    groundOuterRadius: 300,     // how far the ash plains stretch
-    groundRoughness: 3,         // height of the bumps in the ash plains
+    groundOuterRadius: 300,     // how far the grassy plains stretch
+    groundRoughness: 3,         // height of the rolling hills on the plains
     mountainHeight: 45,         // height of the distant ridges
+  },
+
+  // ---------- The chasm in the middle ----------
+  abyss: {
+    wallColor: '#8a8276',       // the rock of the cliff walls
+    roughness: 2.2,             // how jagged the cliff is (bulges in and out, in world units)
+    ledgeSpacing: 4.5,          // height of each band of rock strata
+    ledgeDepth: 0.9,            // how far each ledge juts out
+    wallSegments: 96,           // corners around the cliff...
+    wallRows: 44,               // ...and from top to bottom (more = finer ledges)
+    textureScale: 5,            // size of the stone pattern on the cliff
+    hazeStart: 0.12,            // how far down (0 = rim, 1 = bottom) the mist begins
+    hazeColor: '#3a4450',       // the cold mist deep in the gorge...
+    deepColor: '#07090c',       // ...and the darkness at the very bottom
   },
 
   // ---------- The land between the cities ----------
   landscape: {
-    seed: 7,                    // change for a different arrangement of cracks and ruins
-    textureSize: 2048,          // detail of the painted cracks and roads (lower = faster loading)
-    groundLow: '#3a302a',       // color of the low ground...
-    groundHigh: '#8a7464',      // ...and of the high ground
-    // Glowing fissures cracking outward from the abyss
-    fissureCount: 16,
-    fissureLength: 70,          // how far the longest cracks reach
-    fissureWidth: 0.9,
-    fissureGlow: 1.6,           // brightness of the molten light
-    fissurePulse: 0.2,          // how much the glow slowly breathes (0 = steady)
-    // Pilgrim roads between the cities
+    seed: 7,                    // change for a different arrangement of paths, rocks and ruins
+    textureSize: 2048,          // detail of the painted dirt paths (lower = faster loading)
+    plazaTextureSize: 1024,     // detail of the paving painted on the city platforms
+    // The ground mesh: finest near the cities, coarser far away
+    groundSegments: 360,        // corners around each ring of the ground
+    groundFineStep: 0.9,        // spacing of the rings near the cities...
+    groundFineUntil: 125,       // ...out to this distance from the abyss center...
+    groundCoarseGrowth: 1.045,  // ...then each ring is this much further apart than the last
+    // Small bumps and grit on the ground (a tiny repeating "normal map")
+    detailRepeat: 75,           // how many times the bump pattern repeats across the land
+    detailStrength: 0.9,        // how deep the bumps look (0 = smooth)
+    // Colors of the land
+    grassDark: '#34511f',       // grass in the hollows...
+    grassLight: '#6f8a3c',      // ...and on sunny rises
+    dryGrass: '#8f8a4e',        // patches of dry, yellowed grass
+    rockColor: '#6e6960',       // bare rock (steep slopes, the rim of the chasm, outcrops)
+    snowColor: '#e4e8ec',       // snow on the distant peaks
+    snowHeight: 30,             // snow starts this high on the mountains
+    rockiness: 0.35,            // how much of the plain is bare rock (0 = all grass, 1 = lots of rock)
+    // Dirt paths between the cities
     roadWidth: 2.2,
+    roadColor: '#8a7356',
     // Broken obelisks along the roads, ruined walls on the plains
     obeliskSpacing: 6,          // one obelisk every N road points
     toppledChance: 0.4,         // fraction of obelisks that have fallen
     ruinCount: 70,              // walls and fallen blocks scattered around
-    ruinColor: '#4a423d',
+    ruinColor: '#7a746a',
+    boulderCount: 520,          // stones scattered over the plains, some in clusters (no shadows, so they're cheap)
+    boulderColor: '#77726a',
+    // Grass tufts swaying in the wind (one instanced mesh, no shadows)
+    grassCount: 9000,           // tufts on HIGH quality...
+    grassCountLow: 3500,        // ...and on LOW quality
+    grassRange: 95,             // tufts grow out to this distance from the cities' ring
+    grassHeight: 0.9,           // average tuft height
+    windStrength: 0.18,         // how far the tufts sway
+  },
+
+  // ---------- The rocky look of the land's stone (see js/rockSurface.js) ----------
+  // Used on the ground's rock patches, boulders, ruins and throwable rocks.
+  rockSurface: {
+    textureSize: 512,           // detail of the rock picture (made once when the game loads)
+    bump: 2.2,                  // how rough the stone looks under the light (0 = smooth)
+    bumpFadeNear: 60,           // the roughness fades out from this distance...
+    bumpFadeFar: 160,           // ...to this one (far away it would only sparkle)
+    lichen: 0.55,               // how much pale lichen grows on the stone (0 = none)
+    lichenColor: '#9a9a62',
+    groundScale: 7,             // size of one repeat of the pattern on the ground (world units)
+    boulderScale: 3,            // ...on boulders and ruins
   },
 
   // ---------- Cities ----------
@@ -379,9 +424,9 @@ export const CONFIG = {
 
   // ---------- Atmosphere & rendering ----------
   atmosphere: {
-    fogDensity: 0.0042,         // higher = thicker fog (the land fades out sooner)
-    riftLight: 1.1,             // warm side light from the burning sky (lights ridges and ruins)
-    ashCount: 1500,             // falling ash particles (performance cap)
+    fogDensity: 0.0034,         // higher = thicker haze (the land fades out sooner)
+    riftLight: 0.45,             // soft, warm side light from the low sun (lights ridges and ruins)
+    ashCount: 900,              // drifting pollen and seed fluff (performance cap)
     bloomStrength: 0.75,
     bloomRadius: 0.55,
     bloomThreshold: 0.82,
@@ -409,7 +454,7 @@ export const CONFIG = {
       bloom: false,
       shadows: false,
       particles: 0.45,          // share of effect particles that are created (0..1)
-      ash: 0.35,                // share of the falling ash that is drawn (0..1)
+      ash: 0.35,                // share of the drifting pollen that is drawn (0..1)
       maxPixelRatio: 1.0,       // sharpest resolution used on LOW
     },
   },

@@ -1,6 +1,6 @@
 // =============================================================
 // scene.js — the stage everything sits on:
-// renderer, camera, lights, sky, fog, the abyss, falling ash,
+// renderer, camera, lights, sky, haze, the chasm, drifting pollen,
 // and the bloom (glow) post-processing.
 // =============================================================
 
@@ -10,10 +10,12 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CONFIG } from '../shared/config.js';
+import { addRockSurface } from './rockSurface.js';
+import { fbm, smoothstep } from './landscape.js';
 
-// Colors of the sky near the horizon. The fog uses the same color so
-// distant things melt seamlessly into the sky.
-const HORIZON = new THREE.Color().setRGB(0.16, 0.07, 0.045);
+// Color of the sky near the horizon: a pale, hazy blue. The fog uses the
+// same color so distant things melt seamlessly into the sky.
+const HORIZON = new THREE.Color().setRGB(0.42, 0.5, 0.58);
 // ...and during the LAST RITES, a sky on fire.
 const BURNING_HORIZON = new THREE.Color().setRGB(0.3, 0.06, 0.03);
 
@@ -160,12 +162,12 @@ export class TitanScene {
     this.cameraTarget.set(dirX * cam.lookOffset, 0, dirZ * cam.lookOffset);
     this.camera.position.copy(this.cameraBase);
     this.camera.lookAt(this.cameraTarget);
-    // The warm rift light comes in low from the side, so ridges, ruins
-    // and buildings get a fiery edge facing it.
+    // A soft warm light comes in low from the side (the low sun), so
+    // hills, ruins and buildings get a golden edge facing it.
     if (this.riftLight) {
       this.riftLight.position.set(-dirZ * 100 - dirX * 40, 30, dirX * 100 - dirZ * 40);
     }
-    // The bright rupture in the sky sits behind the rival city.
+    // The sun's bright haze sits in the sky behind the rival city.
     if (this.skyUniforms) {
       this.skyUniforms.uGlowDir.value.set(-dirX, 0.12, -dirZ).normalize();
     }
@@ -173,40 +175,42 @@ export class TitanScene {
 
   // ---------- Lights ----------
   _buildLights() {
-    // Dim ambient light: rusty sky above, dark ground below.
-    const hemi = new THREE.HemisphereLight(0x8a5a48, 0x120a08, 0.65);
+    // Soft daylight from all around: blue sky above, green land below.
+    const hemi = new THREE.HemisphereLight(0xb8d0ea, 0x46552a, 1.0);
     this.scene.add(hemi);
 
     // The one strong "god light", almost straight overhead so the hand's
     // shadow falls right beneath it.
-    const sun = new THREE.DirectionalLight(0xffe2c4, 2.2);
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
     sun.position.set(22, 140, 14);
     sun.target.position.set(0, 0, 0);
     sun.castShadow = true;
     const s = CONFIG.atmosphere.shadowMapSize;
     sun.shadow.mapSize.set(s, s);
-    const extent = 80;
-    Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 40, far: 260 });
+    const extent = 100; // shadows reach this far from the middle (the cities and the stones around them)
+    Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 40, far: 280 });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.04;
     this.scene.add(sun, sun.target);
     this.sun = sun;
 
-    // A low, warm light from the burning sky (no shadows, so it's cheap).
-    const rift = new THREE.DirectionalLight(0xff8a4a, CONFIG.atmosphere.riftLight);
+    // A low, warm light from the sun near the horizon (no shadows, so it's cheap).
+    const rift = new THREE.DirectionalLight(0xffd2a0, CONFIG.atmosphere.riftLight);
     rift.target.position.set(0, 0, 0);
     this.scene.add(rift, rift.target);
     this.riftLight = rift;
     this.setCameraFacing(this.facingAngle);
 
-    // Fiery light rising from the abyss.
-    const abyssLight = new THREE.PointLight(0xff6a2a, 1600, 0, 2);
+    // Fiery light rising from the chasm: dark normally, it only wakes in
+    // the LAST RITES. (It always exists, at intensity 0 when unneeded:
+    // adding or removing a light makes the graphics card rebuild shaders.)
+    const abyssLight = new THREE.PointLight(0xff5a20, 0, 0, 2);
     abyssLight.position.set(0, -6, 0);
     this.scene.add(abyssLight);
     this.abyssLight = abyssLight;
   }
 
-  // ---------- Sky dome (Beksiński / John Martin mood) ----------
+  // ---------- Sky dome (a wide daylight sky) ----------
   _buildSky() {
     this.skyUniforms = {
       uTime: { value: 0 },
@@ -247,27 +251,29 @@ export class TitanScene {
         void main() {
           vec3 d = normalize(vDir);
           float h = d.y;
-          vec3 mid = vec3(0.07, 0.035, 0.03);
-          vec3 zenith = vec3(0.012, 0.008, 0.012);
-          vec3 col = mix(uHorizon, mid, smoothstep(0.0, 0.22, h));
-          col = mix(col, zenith, smoothstep(0.22, 0.85, h));
+          // Daylight: pale haze at the horizon, deepening to blue overhead.
+          vec3 mid = vec3(0.3, 0.44, 0.64);
+          vec3 zenith = vec3(0.11, 0.22, 0.46);
+          vec3 col = mix(uHorizon, mid, smoothstep(0.0, 0.25, h));
+          col = mix(col, zenith, smoothstep(0.25, 0.9, h));
 
-          // Heavy, slowly churning cloud masses.
-          vec2 uv = d.xz / (max(h, 0.0) + 0.3);
-          float n = fbm(uv * 1.3 + vec2(uTime * 0.008, uTime * 0.005));
-          float clouds = smoothstep(0.42, 0.75, n) * smoothstep(-0.05, 0.25, h);
-          col = mix(col, col * 0.3, clouds);
-
-          // A burning rupture in the sky behind the rival city.
+          // Soft white clouds drifting slowly, warmer on the side facing the sun.
+          vec2 uv = d.xz / (max(h, 0.0) + 0.25);
+          float n = fbm(uv * 0.9 + vec2(uTime * 0.006, uTime * 0.004));
+          float clouds = smoothstep(0.5, 0.78, n) * smoothstep(0.0, 0.2, h);
           float g = max(dot(d, uGlowDir), 0.0);
-          col += vec3(1.0, 0.42, 0.14) * pow(g, 14.0 - uBurn * 9.0) * (0.9 + uBurn * 0.6);
-          // The last rites: the clouds themselves glow like embers.
-          col += vec3(0.5, 0.08, 0.02) * uBurn * smoothstep(0.35, 0.7, n) * smoothstep(-0.05, 0.4, h);
-          col += vec3(0.55, 0.18, 0.07) * pow(g, 3.0) * 0.35;
-          // Cloud edges catch the fire.
-          col += vec3(0.8, 0.32, 0.1) * pow(g, 5.0) * smoothstep(0.45, 0.62, n) * 0.4;
+          vec3 cloudColor = mix(vec3(0.6, 0.63, 0.68), vec3(0.82, 0.77, 0.68), pow(g, 2.0));
+          col = mix(col, cloudColor * (0.85 + 0.15 * n), clouds * 0.85);
+          // The sun's warm haze, low in the sky behind the rival city.
+          col += vec3(0.45, 0.34, 0.2) * pow(g, 8.0) * 0.6;
 
-          // Below the horizon: melt into the fog.
+          // The last rites: the sky turns to fire, the clouds glow like embers.
+          vec3 fire = vec3(0.16, 0.05, 0.035)
+            + vec3(0.6, 0.12, 0.03) * smoothstep(0.35, 0.7, n) * smoothstep(-0.05, 0.4, h)
+            + vec3(1.0, 0.42, 0.14) * pow(g, 5.0);
+          col = mix(col, fire, uBurn * 0.85);
+
+          // Below the horizon: melt into the haze.
           col = mix(uHorizon, col, smoothstep(-0.08, 0.02, h));
           gl_FragColor = vec4(col, 1.0);
         }`,
@@ -279,85 +285,121 @@ export class TitanScene {
     this.setCameraFacing(this.facingAngle);
   }
 
-  // ---------- The central abyss ----------
+  // ---------- The central chasm ----------
+  // A deep rocky gorge. Its walls are a real 3D cliff: jagged, with
+  // ledges of rock strata, covered in the same stone surface as the
+  // boulders (see rockSurface.js), lit by the sun and casting shadows.
+  // The deeper it goes, the more it fades into a cold blue-grey haze, so
+  // the gorge seems to sink into mist forever. In the LAST RITES, fire
+  // wakes far below (uBurn).
   _buildAbyss() {
     const w = CONFIG.world;
-    const rimDepth = 3; // the ground slopes down this far at the rim (see world.js)
-    this.abyssUniforms = { uTime: { value: 0 } };
+    const A = CONFIG.abyss;
+    const rimDepth = 3; // the ground slopes down this far at the rim (see landscape.js)
+    this.abyssUniforms = {
+      uTime: { value: 0 },
+      uBurn: { value: 0 },
+      uHaze: { value: new THREE.Color(A.hazeColor) },
+      uDeep: { value: new THREE.Color(A.deepColor) },
+      uHazeStart: { value: A.hazeStart },
+    };
 
-    // The pit walls: dark at the top, blazing at the bottom.
-    const wallMat = new THREE.ShaderMaterial({
-      uniforms: this.abyssUniforms,
-      side: THREE.BackSide,
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        varying vec2 vUv;
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float noise(vec2 p) {
-          vec2 i = floor(p), f = fract(p);
-          vec2 u = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x),
-                     mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
-        }
-        void main() {
-          // 0 at rim, 1 at the bottom. Clamped: pow() of a value even slightly
-          // below 0 gives NaN ("not a number"), which the bloom spreads into
-          // a big black square.
-          float depth = clamp(1.0 - vUv.y, 0.0, 1.0);
-          float swirl = noise(vec2(vUv.x * 24.0 + uTime * 0.15, vUv.y * 6.0 - uTime * 0.4));
-          vec3 hot = vec3(2.4, 0.75, 0.22);
-          vec3 col = mix(vec3(0.0), hot, pow(depth, 2.6));
-          col *= 0.7 + 0.6 * swirl;
-          gl_FragColor = vec4(col, 1.0);
-        }`,
-    });
-    const wall = new THREE.Mesh(
-      new THREE.CylinderGeometry(w.abyssRadius, w.abyssRadius * 0.55, w.abyssDepth, 64, 1, true),
-      wallMat
-    );
-    wall.position.y = -rimDepth - w.abyssDepth / 2;
+    // ---- The cliff ----
+    // A tube, narrowing as it goes down, with every corner pushed in or out:
+    // big bulges, smaller chips, and a "sawtooth" of ledges every few units
+    // (each band of rock juts out a little at its top, like layered stone).
+    // The top ring is NOT moved, so the cliff meets the ground exactly.
+    const height = w.abyssDepth;
+    const geometry = new THREE.CylinderGeometry(w.abyssRadius, w.abyssRadius * 0.55, height, A.wallSegments, A.wallRows, true);
+    const pos = geometry.attributes.position;
+    const depth01 = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const fromTop = height / 2 - y;             // 0 at the rim
+      const angle = Math.atan2(z, x);
+      // Noise around the ring must join up where the angle wraps, so it
+      // is taken on a circle (cos, sin) rather than on the angle itself.
+      const cx = Math.cos(angle) * 3, cz = Math.sin(angle) * 3;
+      const bulge = fbm(cx + 11, cz + y * 0.08) - 0.5;
+      const chips = fbm(cx * 4 + y * 0.3, cz * 4 - 7) - 0.5;
+      const band = (fromTop + (fbm(cx * 0.7, cz * 0.7) - 0.5) * 3) / A.ledgeSpacing;
+      const ledge = 1 - (band - Math.floor(band));  // 1 at the top of each band, falling to 0
+      const push = (bulge * 0.7 + chips * 0.35) * A.roughness + ledge * A.ledgeDepth;
+      const fade = smoothstep(0, 3, fromTop);      // keep the rim fixed
+      const k = 1 + push * fade / w.abyssRadius;
+      pos.setXYZ(i, x * k, y, z * k);
+      depth01[i] = fromTop / height;
+    }
+    geometry.setAttribute('aDepth', new THREE.BufferAttribute(depth01, 1));
+    geometry.computeVertexNormals();
+    // The tube's first and last column are the same spot (where it closes):
+    // give both the same normal, so no seam shows in the lighting.
+    const normals = geometry.attributes.normal;
+    const cols = A.wallSegments + 1;
+    for (let row = 0; row <= A.wallRows; row++) {
+      const a0 = row * cols, a1 = row * cols + A.wallSegments;
+      const nx = normals.getX(a0) + normals.getX(a1);
+      const ny = normals.getY(a0) + normals.getY(a1);
+      const nz = normals.getZ(a0) + normals.getZ(a1);
+      const len = Math.hypot(nx, ny, nz) || 1;
+      normals.setXYZ(a0, nx / len, ny / len, nz / len);
+      normals.setXYZ(a1, nx / len, ny / len, nz / len);
+    }
+
+    const wallMat = new THREE.MeshStandardMaterial({ color: A.wallColor, roughness: 0.95, side: THREE.BackSide });
+    wallMat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.abyssUniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>
+          attribute float aDepth;
+          varying float vDepth;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vDepth = aDepth;`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+          uniform float uTime;
+          uniform float uBurn;
+          uniform vec3 uHaze;
+          uniform vec3 uDeep;
+          uniform float uHazeStart;
+          varying float vDepth;
+          float pitHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+        .replace('#include <opaque_fragment>', `
+          {
+            // Haze: the lit rock fades into blue-grey mist, then into darkness.
+            // (Clamped: pow() of a value even slightly below 0 gives NaN.)
+            float d = clamp(vDepth, 0.0, 1.0);
+            float haze = smoothstep(uHazeStart, uHazeStart + 0.35, d);
+            outgoingLight = mix(outgoingLight, uHaze, haze);
+            outgoingLight = mix(outgoingLight, uDeep, smoothstep(0.45, 0.95, d));
+            // The last rites: a fiery glow rises from the deep.
+            float flicker = 0.75 + 0.25 * sin(uTime * 2.0 + pitHash(floor(vViewPosition.xy)) * 6.0);
+            outgoingLight += vec3(2.4, 0.75, 0.22) * pow(d, 2.6) * uBurn * flicker;
+          }
+          #include <opaque_fragment>`);
+    };
+    wallMat.customProgramCacheKey = () => 'titan-pit';
+    addRockSurface(wallMat, { scale: A.textureScale, bump: 1.2 });
+    const wall = new THREE.Mesh(geometry, wallMat);
+    wall.position.y = -rimDepth - height / 2;
+    wall.castShadow = true;    // one side of the gorge shades the other
+    wall.receiveShadow = true;
     this.scene.add(wall);
 
-    // The blazing floor far below.
-    const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(w.abyssRadius * 0.56, 48),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.0, 1.0, 0.3), fog: false })
+    // The floor far below: lost in darkness (it glows in the last rites).
+    this.abyssFloorDark = new THREE.Color(A.deepColor);
+    this.abyssFloorFire = new THREE.Color().setRGB(3.0, 1.0, 0.3);
+    this.abyssFloor = new THREE.Mesh(
+      new THREE.CircleGeometry(w.abyssRadius * 0.62, 48),
+      new THREE.MeshBasicMaterial({ color: this.abyssFloorDark.clone(), fog: false })
     );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -rimDepth - w.abyssDepth + 0.05;
-    this.scene.add(floor);
-
-    // A faint haze of light rising out of the pit.
-    const hazeMat = new THREE.ShaderMaterial({
-      uniforms: this.abyssUniforms,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        varying vec2 vUv;
-        void main() {
-          float fade = pow(clamp(1.0 - vUv.y, 0.0, 1.0), 2.0); // clamped: see wall shader
-          float flicker = 0.85 + 0.15 * sin(uTime * 0.7 + vUv.x * 18.0);
-          gl_FragColor = vec4(vec3(0.5, 0.16, 0.05) * fade * flicker * 0.35, 1.0);
-        }`,
-    });
-    const haze = new THREE.Mesh(
-      new THREE.CylinderGeometry(w.abyssRadius * 1.35, w.abyssRadius * 0.95, 34, 48, 1, true),
-      hazeMat
-    );
-    haze.position.y = -rimDepth + 17;
-    this.scene.add(haze);
+    this.abyssFloor.rotation.x = -Math.PI / 2;
+    this.abyssFloor.position.y = -rimDepth - height + 0.05;
+    this.scene.add(this.abyssFloor);
   }
 
-  // ---------- Falling ash ----------
+  // ---------- Drifting pollen and seed fluff ----------
+  // (Called "ash" in the code and in CONFIG, from the older, darker world.)
   _buildAsh() {
     const count = CONFIG.atmosphere.ashCount;
     const positions = new Float32Array(count * 3);
@@ -367,7 +409,7 @@ export class TitanScene {
       positions[i * 3] = (Math.random() - 0.5) * 220;
       positions[i * 3 + 1] = Math.random() * 70;
       positions[i * 3 + 2] = (Math.random() - 0.5) * 220;
-      this.ashSpeed[i] = 1 + Math.random() * 1.6;
+      this.ashSpeed[i] = 0.15 + Math.random() * 0.45;
       this.ashPhase[i] = Math.random() * Math.PI * 2;
     }
     const geometry = new THREE.BufferGeometry();
@@ -385,11 +427,11 @@ export class TitanScene {
     const texture = new THREE.CanvasTexture(c);
 
     const material = new THREE.PointsMaterial({
-      color: 0xa09088,
-      size: 0.55,
+      color: 0xfff4d6,
+      size: 0.3,
       map: texture,
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.6,
       depthWrite: false,
     });
     this.ash = new THREE.Points(geometry, material);
@@ -447,15 +489,17 @@ export class TitanScene {
     this.scene.fog.color.copy(HORIZON).lerp(BURNING_HORIZON, this.burn);
     this.scene.background.copy(this.scene.fog.color);
     this.skyUniforms.uHorizon.value.copy(this.scene.fog.color);
-    this.abyssLight.intensity = 1600 * (0.9 + 0.1 * Math.sin(time * 1.3)) * (1 + this.burn * 0.6);
+    this.abyssUniforms.uBurn.value = this.burn;
+    this.abyssLight.intensity = 2500 * this.burn * (0.9 + 0.1 * Math.sin(time * 1.3));
+    this.abyssFloor.material.color.copy(this.abyssFloorDark).lerp(this.abyssFloorFire, this.burn);
 
-    // Ash drifts down and loops back to the top.
-    // (Only the flakes that are drawn: LOW quality draws fewer.)
+    // Pollen drifts slowly down on the breeze and loops back to the top.
+    // (Only the motes that are drawn: LOW quality draws fewer.)
     const pos = this.ash.geometry.attributes.position.array;
     const shown = this.ashShown ?? this.ashSpeed.length;
     for (let i = 0; i < shown; i++) {
       const k = i * 3;
-      pos[k] += Math.sin(time * 0.3 + this.ashPhase[i]) * 0.6 * dt;
+      pos[k] += (0.6 + Math.sin(time * 0.3 + this.ashPhase[i]) * 0.9) * dt;
       pos[k + 1] -= this.ashSpeed[i] * dt;
       pos[k + 2] += Math.cos(time * 0.25 + this.ashPhase[i]) * 0.5 * dt;
       if (pos[k + 1] < -2) {

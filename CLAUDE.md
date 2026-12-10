@@ -128,6 +128,51 @@ from the user's recorded samples in `gesture_samples/` (when they record some).
     `CONFIG.network {enabled:false, serverUrl placeholder, handSendRate}`. No `network.js` / matchmaking yet.
 
 
+## Asset detail pass (2026-12-10, after the user confirmed multiplayer + low quality work; awaiting test)
+User asked for more model detail everywhere except the hand, with good optimization.
+- **`js/models.js`** (new): all procedural shapes, made once, glued with `merge()` (position, normal,
+  `aWin` = may show windows). Unit-sized buildings: 3 block kinds (stepped / buttressed / brutalist,
+  chosen by `blockKind(b)` from `variant`), tower body + cap, spire with pinnacles, rubble heap; plus
+  obelisk, broken wall, fallen block, boulder, robed person, and `groundGrid()` (ring grid, finer near cities).
+- **city.js:** one shared `buildingMaterial` (stone courses + fwidth-faded joints, grime near
+  `uGround`, dark window recesses, lit windows only where `aWin`). 7 instanced meshes per city; meshes
+  share the shape's buffers (light geometry copy + own `aLit`). Shrine = 1 merged stone mesh (steps with
+  lips, 8 pillars + lintels, obelisk, fire bowls) + 1 merged glow mesh (pyramidion, flames) + crystal
+  group (core, 3 shards) + 2 halos.
+- **world.js:** `makePlaza()`: open cylinder side, paved top disc with a canvas painted ONCE
+  (`plazaTexture`, flagstone rings, streets, ring road; `landscape.plazaTextureSize`), kerb stones.
+- **landscape.js:** custom ground grid (`groundSegments/FineStep/FineUntil/CoarseGrowth`), tiled detail
+  normal map (`detailRepeat/Strength`), ruins split into 3 instanced shapes with color variation,
+  `boulderCount` boulders (no shadow casting).
+- rocks.js: icosahedron detail 3 + smooth noise + 2 cleavage planes. inhabitants.js: robed figure, robe colors.
+- Node test (real three 0.160 in scratchpad): ~250k triangles total (~80k shadow-casting), 45 meshes,
+  world build ~170 ms, shader chunk replacements verified. NOT compiled on a GPU yet.
+
+## Environment: grassy plains (2026-12-10; user disliked the "harsh and hellish" look, liked the cities)
+- landscape.js: no fissures (config keys removed). `_groundLook(x,z,h,up)` → {color, rock} (grass
+  dark/light/dry, rock on slopes / chasm lip / fbm patches by `rockiness`, snow above `snowHeight`).
+  Ground `map` is now a MASK (red = path, green = grit) blended to `roadColor` in color_fragment
+  (map_fragment removed). `_buildGrass()`: `grassTuftShape()` (models.js, normals up, `aTip`) instanced,
+  wind in the vertex shader, avoids rock/paths/cities; `setQuality` → `grassCountLow` (World.setQuality,
+  called from main.js applyQuality + onAutoLow). Boulders come in outcrop clusters.
+- scene.js: daylight sky (blue, soft clouds, warm sun haze at uGlowDir), pale-blue fog, hemi blue/green,
+  rocky misty chasm. Last rites (`uBurn`) still turn sky + chasm to fire; abyssLight is 0 except then.
+  "ash" particles are now pollen (names kept in code/CONFIG).
+- Node: ~410k tris total on high (grass 135k, no shadows), all checks passed. Not GPU-tested.
+- **Rock + shadow pass** (user screenshot: shadows looked off, rock patches flat grey):
+  `js/rockSurface.js` = one seamless 512² canvas (R grain, G lichen, B cracks; ~0.33 s once) +
+  `addRockSurface(material, {mode 'ground'|'triplanar', local, scale, bump, rockColor})` (chains any
+  earlier onBeforeCompile; color in color_fragment, derivative bump after normal_fragment_maps, fades
+  by `rockSurface.bumpFadeNear/Far`). Ground: rock no longer in vertex colors; per-corner `aRock`
+  attribute → ragged mask in shader. Used on ground, ruins, boulders, throwable rocks (local).
+  Boulders now cast shadows; shadow extent 80 → 100. `_bakeContactShadows()` darkens ground colors
+  around `this.occluders` (+ dark band at plaza edges). riftLight 0.45.
+- **Pit** (user: improve pit textures; the mist discs looked like a flat white lid from above → removed):
+  wall = displaced CylinderGeometry (`CONFIG.abyss`: bulges, chips, sawtooth ledges every
+  `ledgeSpacing`, top ring fixed, seam normals averaged), MeshStandardMaterial BackSide + rock surface,
+  casts/receives shadows; per-corner `aDepth` → in opaque_fragment fades to `hazeColor` then
+  `deepColor`, + fire with uBurn. No mist meshes. Node: no NaN, rim exact, 8.4k tris.
+
 ## Phase 2: online ROOMS (started 2026-12-01 at the user's request; built, awaiting the user's test)
 The user asked for a **lobby with rooms** instead of the spec's single shared world (spec §14):
 rooms of up to 4 (`CONFIG.network.maxPlayers`), open or locked with a 4-letter PIN (A–Z);

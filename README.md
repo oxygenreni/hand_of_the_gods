@@ -237,7 +237,11 @@ of the game can't tell the difference between the two modes.
 - **The cities** are 60 to 100 buildings each, generated from a random "seed". There are
   brutalist blocks, towers and gothic spires, drawn efficiently as *instanced* copies of a few
   shapes, with tiny inhabitants who flee from fists and gather under open palms.
-- **The sky, fog, glowing abyss and falling ash** are custom shaders and particles.
+- **The land** is rolling grassy plains with rocky outcrops, dirt paths, ancient ruins and
+  snowy peaks far away, around a deep misty chasm. Thousands of grass tufts sway in the wind
+  (one instanced mesh, moved by a shader).
+- **The sky, haze, chasm and drifting pollen** are custom shaders and particles. In the last
+  rites the sky and the chasm catch fire.
 - **The glow** comes from a "bloom" post-processing effect that makes bright things bleed light.
 
 **The sound.** Every sound is synthesized live with the browser's Web Audio API from

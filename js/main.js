@@ -104,6 +104,7 @@ function init() {
   function applyQuality(level) {
     titan.setQuality(level);
     effects.setQuality(level);
+    world.setQuality(level);
     input.setLowQuality(level === 'low');
     effects.prewarm(); // shadows on/off rebuild shaders: do it now, not mid-strike
   }
@@ -112,6 +113,7 @@ function init() {
   applyQuality(savedQuality === 'low' || savedQuality === 'high' ? savedQuality : CONFIG.quality.start);
   titan.onAutoLow = () => {
     effects.setQuality('low');
+    world.setQuality('low');
     input.setLowQuality(true);
     ui.showMessage('The world was straining, so it now runs on low quality. Press L to change it.', 4);
   };
