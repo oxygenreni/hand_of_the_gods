@@ -17,7 +17,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../shared/config.js';
 import { rockUnder, predictRockLanding } from '../shared/rules.js';
-import { addRockSurface } from './rockSurface.js';
 
 // Colors of the landing marker.
 const MARK_RIVAL = new THREE.Color(1.6, 0.25, 0.12);
@@ -195,12 +194,12 @@ export class RockRenderer {
   _create(rock) {
     let seed = 0;
     for (const ch of rock.id) seed = (seed * 31 + ch.charCodeAt(0)) % 1000;
-    // The same rocky surface as the boulders, stuck to the rock itself
-    // (`local`), so the pattern tumbles along when it is thrown.
-    const material = addRockSurface(new THREE.MeshStandardMaterial({
+    // Plain faceted stone (deliberately NOT the landscape's rock surface,
+    // so the rocks you can grab stand out from the boulders around them).
+    const material = new THREE.MeshStandardMaterial({
       color: CONFIG.rocks.color, roughness: 0.95, metalness: 0.05, flatShading: true,
       emissive: 0x000000, emissiveIntensity: 0,
-    }), { local: true, scale: 1.1 });
+    });
     const mesh = new THREE.Mesh(makeRockGeometry(seed * 0.37), material);
     mesh.castShadow = true;
     mesh.receiveShadow = true;

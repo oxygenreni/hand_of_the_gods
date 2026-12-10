@@ -164,7 +164,7 @@ User asked for more model detail everywhere except the hand, with good optimizat
   `addRockSurface(material, {mode 'ground'|'triplanar', local, scale, bump, rockColor})` (chains any
   earlier onBeforeCompile; color in color_fragment, derivative bump after normal_fragment_maps, fades
   by `rockSurface.bumpFadeNear/Far`). Ground: rock no longer in vertex colors; per-corner `aRock`
-  attribute → ragged mask in shader. Used on ground, ruins, boulders, throwable rocks (local).
+  attribute → ragged mask in shader. Used on ground, ruins, boulders, pit walls. NOT on the grabbable rocks (user: keep them distinct).
   Boulders now cast shadows; shadow extent 80 → 100. `_bakeContactShadows()` darkens ground colors
   around `this.occluders` (+ dark band at plaza edges). riftLight 0.45.
 - **Pit** (user: improve pit textures; the mist discs looked like a flat white lid from above → removed):

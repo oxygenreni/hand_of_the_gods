@@ -471,9 +471,9 @@ export const CONFIG = {
     pinLength: 4,               // letters in a room's PIN
     maxNameLength: 16,          // letters in a god's name
     maxRooms: 50,               // rooms the server allows at once
-    handRate: 15,               // hand updates sent per second
+    handRate: 30,               // hand updates sent per second
     tickRate: 30,               // server game steps per second
-    snapshotRate: 15,           // state updates per second (more often when something happens)
+    snapshotRate: 30,           // state updates per second (more often when something happens)
     handSmoothing: 14,          // how quickly other gods' hands catch up (higher = snappier)
     approachSeconds: 10,        // "Another god approaches…" countdown (a match against the AI)
     ashSeconds: 3,              // the AI god's city crumbling before the new round
