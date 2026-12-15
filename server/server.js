@@ -1,5 +1,5 @@
 // =============================================================
-// server.js — the online world for Hand of the Titan.
+// server.js — the online world for Hand of the Gods.
 //
 // A small Node.js program using the `ws` (WebSocket) library.
 // It keeps the LOBBY (the list of rooms) and passes messages between
@@ -41,7 +41,7 @@ const httpServer = http.createServer((req, res) => {
     return;
   }
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
-  res.end(`Hand of the Titan server is awake. ${members.size} gods connected, ${rooms.size} rooms.\n`);
+  res.end(`Hand of the Gods server is awake. ${members.size} gods connected, ${rooms.size} rooms.\n`);
 });
 
 const wss = new WebSocketServer({ server: httpServer, maxPayload: 16 * 1024 });
@@ -233,5 +233,5 @@ setInterval(() => {
 }, 1000 / NET.tickRate);
 
 httpServer.listen(PORT, () => {
-  console.log(`Hand of the Titan server listening on port ${PORT}`);
+  console.log(`Hand of the Gods server listening on port ${PORT}`);
 });

@@ -280,6 +280,7 @@ export const CONFIG = {
     lichen: 0.55,               // how much pale lichen grows on the stone (0 = none)
     lichenColor: '#9a9a62',
     groundScale: 7,             // size of one repeat of the pattern on the ground (world units)
+    groundCellSize: 18,         // the ground rock is laid in areas about this wide, each turned differently (no grid)
     boulderScale: 3,            // ...on boulders and ruins
   },
 

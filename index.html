@@ -3,12 +3,15 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Hand of the Titan</title>
+  <title>Hand of the Gods</title>
   <meta name="description" content="A browser god game: your hand becomes a colossal hand over your city." />
 
+  <!-- Fonts: the title font (Godtyr) is in assets/fonts and is set up in
+       style.css. Noto Sans Runic only draws the decorative runes (Arial has none). -->
+  <link rel="preload" href="assets/fonts/Godtyr.otf" as="font" type="font/otf" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;800&family=Cormorant+Garamond:ital,wght@0,400;1,400&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Runic&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
 
   <!-- Libraries come from a CDN. No build step needed. -->
@@ -30,14 +33,18 @@
   <!-- Start screen -->
   <div id="start-screen">
     <div class="start-inner">
-      <p class="eyebrow">a god game for the browser</p>
-      <h1>Hand of the Titan</h1>
-      <p class="tagline">Your worshippers wait below. Your rivals wait across the abyss.</p>
+      <!-- Rune lines are decoration only (aria-hidden: screen readers skip them).
+           They spell "hand of the gods" in Elder Futhark runes. -->
+      <p class="rune-line" aria-hidden="true">ᚺᚨᚾᛞ ᛟᚠ ᚦᛖ ᚷᛟᛞᛋ</p>
+      <h1>Hand of the Gods</h1>
+      <p class="rune-rule" aria-hidden="true"><span>ᛟ</span></p>
       <div class="buttons">
         <button data-mode="webcam">Enter with your hand</button>
         <button data-mode="mouse">Enter with the mouse</button>
       </div>
-      <p class="hint">Click to begin. Your browser needs a click before the camera and sound can wake.</p>
+      <button id="howto-open" class="howto-button">How to play</button>
+      <!-- Empty until something loads (e.g. "Waking the eye…" for the webcam). -->
+      <p class="hint"></p>
     </div>
   </div>
 
@@ -46,6 +53,7 @@
     <div class="lobby-panel">
       <p class="eyebrow">the gathering of gods</p>
       <h2>Lobby</h2>
+      <p class="rune-rule" aria-hidden="true"><span>ᛗ</span></p>
       <p id="lobby-status" class="lobby-status"></p>
       <label class="lobby-field">Your name
         <input id="lobby-name" type="text" autocomplete="off" spellcheck="false" placeholder="a nameless god" />
@@ -102,13 +110,58 @@
   <div id="victory" class="hidden">
     <p class="victory-eyebrow" id="victory-eyebrow"></p>
     <h2 id="victory-title"></h2>
+    <p class="rune-rule" aria-hidden="true"><span>ᛏ</span></p>
     <p id="victory-scores"></p>
+  </div>
+
+  <!-- How to play (opened from the start screen). Edit the text right here. -->
+  <div id="howto" class="hidden" role="dialog" aria-modal="true" aria-labelledby="howto-title">
+    <div class="help-panel howto-panel">
+      <h2 id="howto-title">How to Play</h2>
+      <p class="rune-rule" aria-hidden="true"><span>ᚱ</span></p>
+      <p class="howto-goal">
+        You are a god watching over a city of worshippers. Protect yours and ruin your rival's
+        across the abyss. Whoever has the <strong>most worshippers</strong> when time runs out wins.
+        Miracles cost <strong>belief</strong> (the bar at the top), and your city earns it back.
+      </p>
+
+      <div class="howto-tabs" role="tablist">
+        <button class="howto-tab active" data-tab="webcam" role="tab">With your hand</button>
+        <button class="howto-tab" data-tab="mouse" role="tab">With the mouse</button>
+      </div>
+
+      <div class="howto-list" data-list="webcam">
+        <div class="help-row"><span class="help-key">Move your hand</span><span>The giant hand follows it</span></div>
+        <div class="help-row"><span class="help-key">Point your finger</span><span>Over a rival city: charge a lightning strike. Open your hand to release it once the orb is full</span></div>
+        <div class="help-row"><span class="help-key">Fist over a rock</span><span>Pick it up. Swing and open your hand to throw it (hold it longer and it catches fire)</span></div>
+        <div class="help-row"><span class="help-key">Still open palm</span><span>Over your shrine: raise a shield, just before a hit lands</span></div>
+        <div class="help-row"><span class="help-key">Rest your hand</span><span>Over your own city: rebuild the damage and put out fires</span></div>
+        <div class="help-row"><span class="help-key">Two fingers out</span><span>Over a rival city: call down a comet storm</span></div>
+      </div>
+
+      <div class="howto-list hidden" data-list="mouse">
+        <div class="help-row"><span class="help-key">Move the mouse</span><span>The giant hand follows it</span></div>
+        <div class="help-row"><span class="help-key">Hold left click</span><span>Over a rival city: charge a lightning strike. Let go once the orb is full</span></div>
+        <div class="help-row"><span class="help-key">Left click a rock</span><span>Pick it up. Flick the mouse and let go to throw it (hold it longer and it catches fire)</span></div>
+        <div class="help-row"><span class="help-key">Right click / Space</span><span>Raise a shield, just before a hit lands</span></div>
+        <div class="help-row"><span class="help-key">Rest the hand</span><span>Over your own city: rebuild the damage and put out fires</span></div>
+        <div class="help-row"><span class="help-key">Hold T</span><span>Over a rival city: call down a comet storm</span></div>
+      </div>
+
+      <div class="howto-extra">
+        <div class="help-row"><span class="help-key">L</span><span>Low / high quality. If the game feels slow or choppy, press L for low quality (no glow or shadows, fewer particles). It switches to low by itself if your computer struggles.</span></div>
+      </div>
+
+      <p class="help-foot">In the game, press H for every control · Esc for the lobby</p>
+      <button id="howto-close" class="howto-button">Close</button>
+    </div>
   </div>
 
   <!-- Help overlay (H) -->
   <div id="help-overlay" class="hidden">
     <div class="help-panel">
       <h2 id="help-title">Controls</h2>
+      <p class="rune-rule" aria-hidden="true"><span>ᚱ</span></p>
       <div id="help-list"></div>
       <p class="help-foot">Press H to close</p>
     </div>
@@ -116,7 +169,7 @@
 
   <!-- Only shown if the game can't run at all. -->
   <div id="fatal" class="hidden"></div>
-  <noscript><div id="fatal-noscript">Hand of the Titan needs JavaScript turned on.</div></noscript>
+  <noscript><div id="fatal-noscript">Hand of the Gods needs JavaScript turned on.</div></noscript>
 
   <script type="module" src="js/main.js"></script>
 </body>

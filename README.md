@@ -1,8 +1,8 @@
-# Hand of the Titan
+# Hand of the Gods
 
 *You are a god. Your hand is the interface.*
 
-**Hand of the Titan** is a browser game where your real hand, tracked by your webcam (or steered
+**Hand of the Gods** is a browser game where your real hand, tracked by your webcam (or steered
 with the mouse), becomes an enormous stone-and-iron hand hovering over a tiny city of
 worshippers. Across a glowing abyss, a rival god watches over a city of its own. Gods draw their
 power from **belief**. Protect your people, rebuild what is broken, and bring a column of light
@@ -347,9 +347,10 @@ These shaped the mood only. No assets, characters or music were taken from any o
 - **[three.js](https://threejs.org/)** r160: 3D rendering and bloom post-processing (MIT License).
 - **[MediaPipe Tasks Vision](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)**
   0.10.14 and its Hand Landmarker model, by Google: webcam hand tracking (Apache License 2.0).
-- **[Cinzel](https://fonts.google.com/specimen/Cinzel)** and
-  **[Cormorant Garamond](https://fonts.google.com/specimen/Cormorant+Garamond)** via Google Fonts
-  (SIL Open Font License).
+- **[Godtyr](https://www.fontspace.com/godtyr-font-f173328)** by Artisan Template for the titles
+  (Demo license: personal use only; see `assets/fonts/Godtyr-LICENSE.txt`). All other text is Arial.
+- **[Noto Sans Runic](https://fonts.google.com/noto/specimen/Noto+Sans+Runic)** via Google Fonts for
+  the decorative runes (SIL Open Font License).
 - Libraries are loaded from the **jsDelivr** CDN.
 - All 3D models, textures, effects and sounds are original and generated procedurally in code.
 - Code written with the help of **Claude** (Anthropic), an AI assistant.

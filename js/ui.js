@@ -59,6 +59,33 @@ export class UI {
     this.helpTitle = document.getElementById('help-title');
     this.messageTimer = null;
     this.helpMode = 'mouse';
+    this._setUpHowTo();
+  }
+
+  // ---------- "How to play" panel on the start screen ----------
+  // The text lives in index.html (#howto); this only opens / closes it
+  // and switches between the "hand" and "mouse" lists.
+  _setUpHowTo() {
+    const panel = document.getElementById('howto');
+    const openButton = document.getElementById('howto-open');
+    const closeButton = document.getElementById('howto-close');
+    const open = () => { panel.classList.remove('hidden'); closeButton.focus(); };
+    const close = () => { panel.classList.add('hidden'); openButton.focus(); };
+    openButton.addEventListener('click', open);
+    closeButton.addEventListener('click', close);
+    // Clicking the dark area around the panel closes it too.
+    panel.addEventListener('click', (e) => { if (e.target === panel) close(); });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && !panel.classList.contains('hidden')) close();
+    });
+    // Tabs: show the list that matches the clicked tab.
+    const tabs = panel.querySelectorAll('.howto-tab');
+    tabs.forEach((tab) => tab.addEventListener('click', () => {
+      tabs.forEach((t) => t.classList.toggle('active', t === tab));
+      panel.querySelectorAll('.howto-list').forEach((list) => {
+        list.classList.toggle('hidden', list.dataset.list !== tab.dataset.tab);
+      });
+    }));
   }
 
   // Calls `callback("webcam")` or `callback("mouse")` when a start button is clicked.
@@ -84,6 +111,7 @@ export class UI {
 
   hideStartScreen() {
     this.startScreen.classList.add('hidden');
+    document.getElementById('howto').classList.add('hidden');
     document.getElementById('hud').classList.remove('hidden');
   }
 

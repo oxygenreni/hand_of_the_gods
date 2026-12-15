@@ -592,7 +592,7 @@ export class WebcamInput {
       : this.action === 'grab' ? `${this.gesture} · grabbing`
       : this.action === 'storm' ? `${this.gesture} · summoning`
       : this.gesture;
-    g.font = '600 30px Cinzel, Georgia, serif';
+    g.font = 'bold 26px Arial, Helvetica, sans-serif';
     g.fillStyle = 'rgba(0, 0, 0, 0.6)';
     g.fillText(label.toUpperCase(), 18, 46);
     g.fillStyle = color;
@@ -605,7 +605,7 @@ export class WebcamInput {
         `fingers  I ${i.toFixed(2)}  M ${m.toFixed(2)}  R ${r.toFixed(2)}  P ${p.toFixed(2)}`,
         `openness ${this.openness.toFixed(2)} · ${this.handedness} hand`,
       ];
-      g.font = '600 22px Georgia, serif';
+      g.font = '20px Arial, Helvetica, sans-serif';
       lines.forEach((text, k) => {
         const y = c.height - 20 - (lines.length - 1 - k) * 28;
         g.fillStyle = 'rgba(0, 0, 0, 0.65)';

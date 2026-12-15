@@ -1,4 +1,4 @@
-# HAND OF THE TITAN — Project Spec
+# HAND OF THE GODS — Project Spec
 
 > **For the AI coding agent:** This file is the single source of truth for this project. Read it fully before writing any code. The project is built in **two phases**. Build **Phase 1 only**, stage by stage, and **do not start Phase 2 until I explicitly tell you to**. If anything here is unclear or seems technically risky, ask me before guessing.
 

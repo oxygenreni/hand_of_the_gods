@@ -1,4 +1,4 @@
-# Hand of the Titan: notes for Claude (hand-off from the first build session)
+# Hand of the Gods (formerly Hand of the Titan): notes for Claude (hand-off from the first build session)
 
 **Read `HAND_OF_THE_TITAN_SPEC.md` first. It is the single source of truth.** This file records
 what has already been built, the decisions made along the way, and what comes next.
@@ -138,7 +138,8 @@ User asked for more model detail everywhere except the hand, with good optimizat
   `uGround`, dark window recesses, lit windows only where `aWin`). 7 instanced meshes per city; meshes
   share the shape's buffers (light geometry copy + own `aLit`). Shrine = 1 merged stone mesh (steps with
   lips, 8 pillars + lintels, obelisk, fire bowls) + 1 merged glow mesh (pyramidion, flames) + crystal
-  group (core, 3 shards) + 2 halos.
+  group = floating glowing RUNE per seat (`SHRINE_RUNES`: ᛉ ᛏ ᛟ ᚦ by `player.slot`, bars merged by
+  `runeGeometry()`, white-hot core inside; replaced the old crystal + shards on user request) + 2 halos.
 - **world.js:** `makePlaza()`: open cylinder side, paved top disc with a canvas painted ONCE
   (`plazaTexture`, flagstone rings, streets, ring road; `landscape.plazaTextureSize`), kerb stones.
 - **landscape.js:** custom ground grid (`groundSegments/FineStep/FineUntil/CoarseGrowth`), tiled detail
@@ -165,6 +166,9 @@ User asked for more model detail everywhere except the hand, with good optimizat
   earlier onBeforeCompile; color in color_fragment, derivative bump after normal_fragment_maps, fades
   by `rockSurface.bumpFadeNear/Far`). Ground: rock no longer in vertex colors; per-corner `aRock`
   attribute → ragged mask in shader. Used on ground, ruins, boulders, pit walls. NOT on the grabbable rocks (user: keep them distinct).
+  Field rock: slate was tried twice (2026-12-15) and REJECTED by the user ("ugly, doesn't match").
+  Back to the ORIGINAL rock picture on the ground; only kept anti-tiling: shader ground mode lays
+  it in wavy cells of `groundCellSize`, each with a random turn + shift (4 samples, soft blend).
   Boulders now cast shadows; shadow extent 80 → 100. `_bakeContactShadows()` darkens ground colors
   around `this.occluders` (+ dark band at plaza edges). riftLight 0.45.
 - **Pit** (user: improve pit textures; the mist discs looked like a flat white lid from above → removed):
@@ -209,6 +213,13 @@ numbers only, never video). The rules are commented one by one in `server/matchm
   offline 400 s sim passed. The browser side (main.js, lobby UI) has NOT been run in a browser yet.
 - Not done yet: remote hands fade in / dissolve into ash (spec §14), Render deployment (user does
   it; steps in README).
+
+## Fonts + runes (2026-12-15, user request; awaiting test)
+Titles (h1, victory h2, lobby/help h2) use **Godtyr** (`assets/fonts/Godtyr.otf`, Demo = personal use
+only, user-chosen exception to "no assets"); every other text is **Arial** (`--ui-font`). Decorative
+Elder Futhark runes (aria-hidden) via Noto Sans Runic: rune line + `.rune-rule` dividers in index.html,
+pseudo-element runes in style.css (eyebrows, start buttons, panel corners, round timer, room members).
+Rune color: plain light blue (`--rune-color`) with a light-blue glow (`--rune-glow`, `rune-breathe`).
 
 ## How to work with this user (from spec §0 + session)
 - Artist, not an experienced programmer. Vibe-coded Creative Coding & Net Art final.

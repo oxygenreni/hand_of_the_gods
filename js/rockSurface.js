@@ -1,6 +1,7 @@
 // =============================================================
 // rockSurface.js — a shared rocky look for the land's stone: the rock
-// patches on the ground, boulders, ruins and the throwable rocks.
+// patches on the ground, boulders, ruins and the chasm walls.
+// (The throwable rocks deliberately do NOT use it.)
 //
 // One small seamless "rock picture" is painted from code once:
 //   red   = the stone's grain (light and dark speckles and lumps)
@@ -107,8 +108,10 @@ export function getRockTexture() {
 // options:
 //   scale    — world units per repeat of the picture
 //   bump     — how rough the lighting makes it look
-//   mode     — 'ground': flat projection from above, only where the land
-//              is rocky (the ground's per-corner `aRock` value);
+//   mode     — 'ground': projected from above, only where the land is
+//              rocky (the ground's per-corner `aRock` value). The picture
+//              is laid at a random angle in each area of the land, so its
+//              repeats never line up into a grid;
 //              'triplanar': projected from all three sides (for boulders,
 //              ruins and rocks of any shape)
 //   local    — true: the pattern sticks to the object (a rock you throw
@@ -116,6 +119,7 @@ export function getRockTexture() {
 //   rockColor — (ground only) the color of bare rock
 export function addRockSurface(material, { scale = 4, bump = 1, mode = 'triplanar', local = false, rockColor = null } = {}) {
   const R = CONFIG.rockSurface;
+  const ground = mode === 'ground';
   const uniforms = {
     uRockMap: { value: getRockTexture() },
     uRockScale: { value: 1 / scale },
@@ -123,9 +127,9 @@ export function addRockSurface(material, { scale = 4, bump = 1, mode = 'triplana
     uRockFade: { value: new THREE.Vector2(R.bumpFadeNear, R.bumpFadeFar) },
     uLichen: { value: new THREE.Color(R.lichenColor) },
     uLichenAmount: { value: R.lichen },
+    uGroundCell: { value: R.groundCellSize },
     uRockColor: { value: new THREE.Color(rockColor ?? '#ffffff') },
   };
-  const ground = mode === 'ground';
   const before = material.onBeforeCompile; // keep any shader changes made earlier
   const beforeKey = Object.prototype.hasOwnProperty.call(material, 'customProgramCacheKey')
     ? material.customProgramCacheKey() : '';
@@ -160,13 +164,45 @@ export function addRockSurface(material, { scale = 4, bump = 1, mode = 'triplana
         uniform vec2 uRockFade;
         uniform vec3 uLichen;
         uniform float uLichenAmount;
+        uniform float uGroundCell;
         uniform vec3 uRockColor;
         varying vec3 vRockPos;
         varying vec3 vRockNormal;
         ${ground ? 'varying float vRockMask;' : ''}
+        // Smooth value noise (for the wavy areas the ground rock is laid in).
+        float rockHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float rockNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(rockHash(i), rockHash(i + vec2(1.0, 0.0)), u.x),
+                     mix(rockHash(i + vec2(0.0, 1.0)), rockHash(i + vec2(1.0, 1.0)), u.x), u.y);
+        }
         // The rock picture, projected from the side the surface faces most.
         vec3 rockSample(vec3 p, vec3 n) {
-          ${ground ? 'return texture2D(uRockMap, p.xz * uRockScale).rgb;' : `
+          ${ground ? `
+          // The land is split into wavy areas about uGroundCell across.
+          // In each area the rock picture is turned and shifted at random,
+          // so no two areas match and the repeat can't be seen. Where areas
+          // meet, they blend over a short distance.
+          vec2 w = p.xz;
+          vec2 g = w / uGroundCell + (vec2(rockNoise(w * 0.07), rockNoise(w * 0.07 + 5.3)) - 0.5) * 0.7 - 0.5;
+          vec2 c = floor(g), f = g - c;
+          vec3 total = vec3(0.0);
+          float totalWeight = 0.0;
+          for (int j = 0; j < 2; j++) {
+            for (int i = 0; i < 2; i++) {
+              vec2 cell = c + vec2(float(i), float(j));
+              float a = rockHash(cell) * 6.2832;
+              vec2 off = vec2(rockHash(cell + 17.1), rockHash(cell + 3.7));
+              mat2 turn = mat2(cos(a), sin(a), -sin(a), cos(a));
+              vec3 t = texture2D(uRockMap, turn * w * uRockScale + off).rgb;
+              float near = (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y);
+              float k = exp((near - 1.0) * 30.0); // the nearest area counts most (short blend)
+              total += t * k;
+              totalWeight += k;
+            }
+          }
+          return total / totalWeight;` : `
           vec3 w = pow(abs(normalize(n)), vec3(4.0));
           w /= (w.x + w.y + w.z + 1e-4);
           return texture2D(uRockMap, p.zy * uRockScale).rgb * w.x

@@ -115,16 +115,14 @@ function init() {
     effects.setQuality('low');
     world.setQuality('low');
     input.setLowQuality(true);
-    ui.showMessage('The world was straining, so it now runs on low quality. Press L to change it.', 4);
+    // No message: the L key is explained in "How to play" instead.
   };
   function toggleQuality() {
     const next = titan.quality === 'low' ? 'high' : 'low';
     applyQuality(next);
     titan.autoLowAllowed = false; // never overrule the player's choice
     try { localStorage.setItem(QUALITY_KEY, next); } catch { /* not remembered: fine */ }
-    ui.showMessage(next === 'low'
-      ? 'Low quality: no glow or shadows, fewer particles. Press L for high.'
-      : 'High quality. Press L for low (for slower computers).', 3);
+    ui.showMessage(next === 'low' ? 'Low quality' : 'High quality', 2);
   }
 
   // No browser right-click menu on the game canvas.

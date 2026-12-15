@@ -8,8 +8,21 @@
   --ember: #ff8a3d;
   --panel: rgba(12, 8, 7, 0.78);
   --line: rgba(233, 220, 203, 0.25);
-  --title-font: 'Cinzel', 'Trajan Pro', Georgia, serif;
-  --body-font: 'Cormorant Garamond', Georgia, serif;
+  --title-font: 'Godtyr', Georgia, serif;   /* big titles only */
+  --ui-font: Arial, Helvetica, sans-serif;   /* all other text */
+  --body-font: Arial, Helvetica, sans-serif;
+  /* Runes: Arial has none, so a font that does draws them. */
+  --rune-font: 'Noto Sans Runic', 'Segoe UI Historic', 'Segoe UI Symbol', sans-serif;
+  /* Runes: light blue, glowing light blue. */
+  --rune-color: #bfe6ff;
+  --rune-glow: rgba(120, 195, 255, 0.85);
+}
+
+/* The title font (in assets/fonts; free for personal use, see the license there). */
+@font-face {
+  font-family: 'Godtyr';
+  src: url('../assets/fonts/Godtyr.otf') format('opentype');
+  font-display: swap;
 }
 
 * { box-sizing: border-box; }
@@ -55,7 +68,7 @@ canvas.hide-cursor { cursor: none; }
 }
 .start-inner { text-align: center; max-width: 760px; }
 .eyebrow {
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   letter-spacing: 0.4em;
   text-transform: uppercase;
   font-size: 0.75rem;
@@ -64,23 +77,23 @@ canvas.hide-cursor { cursor: none; }
 }
 h1 {
   font-family: var(--title-font);
-  font-weight: 800;
-  font-size: clamp(2.2rem, 7vw, 5rem);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-weight: normal;
+  font-size: clamp(2.6rem, 8vw, 5.6rem);
+  letter-spacing: 0.06em;
   margin: 0;
   color: #f4e7d4;
   text-shadow: 0 0 30px rgba(255, 120, 50, 0.35), 0 2px 0 #000;
 }
 .tagline {
   font-style: italic;
-  font-size: clamp(1.05rem, 2.4vw, 1.4rem);
+  font-size: clamp(0.95rem, 2vw, 1.15rem);
   color: var(--ink-dim);
-  margin: 0.8rem 0 2.2rem;
+  margin: 0.4rem 0 2.2rem;
 }
+.start-inner .rune-rule { margin-bottom: 2.2rem; } /* room above the buttons */
 .buttons { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
 .buttons button {
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   font-size: 0.95rem;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -100,14 +113,76 @@ h1 {
   outline: none;
 }
 .buttons button:disabled { opacity: 0.5; cursor: default; }
-.hint { margin-top: 1.8rem; font-size: 1rem; color: var(--ink-dim); }
+.hint { margin-top: 1.8rem; font-size: 0.9rem; color: var(--ink-dim); }
+
+/* "How to play": a quieter button under the two big ones, and its panel. */
+.howto-button {
+  margin-top: 1.4rem;
+  font-family: var(--ui-font);
+  font-size: 0.78rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: rgba(20, 12, 10, 0.6);
+  border: 1px solid var(--line);
+  padding: 11px 22px;
+  cursor: pointer;
+  transition: border-color 0.25s, box-shadow 0.25s, color 0.25s, transform 0.25s;
+}
+/* Same hover as the start buttons. */
+.howto-button:hover, .howto-button:focus-visible,
+.howto-tab:hover, .howto-tab:focus-visible {
+  border-color: var(--ember);
+  color: #fff3e4;
+  box-shadow: 0 0 24px rgba(255, 120, 50, 0.35), inset 0 0 18px rgba(255, 120, 50, 0.12);
+  outline: none;
+}
+#howto {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 11; /* above the start screen */
+}
+.howto-panel {
+  width: min(600px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  text-align: left;
+}
+.howto-goal { font-size: 0.95rem; line-height: 1.5; color: var(--ink); margin: 0 0 1.1rem; }
+.howto-goal strong { color: #fff3e4; }
+.howto-tabs { display: flex; gap: 8px; margin-bottom: 0.6rem; }
+.howto-tab {
+  flex: 1;
+  font-family: var(--ui-font);
+  font-size: 0.75rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  background: rgba(20, 12, 10, 0.6);
+  border: 1px solid var(--line);
+  padding: 10px;
+  cursor: pointer;
+  transition: border-color 0.25s, box-shadow 0.25s, color 0.25s;
+}
+.howto-tab.active {
+  color: #fff3e4;
+  border-color: var(--ember);
+  box-shadow: inset 0 0 18px rgba(255, 120, 50, 0.15);
+}
+.howto-panel .help-row { grid-template-columns: 10rem 1fr; }
+.howto-panel .howto-button { display: block; margin: 1rem auto 0; }
+.howto-extra { margin-top: 0.8rem; padding-top: 0.4rem; border-top: 1px solid var(--line); } /* settings, for both hand and mouse */
 
 /* ---------- HUD ---------- */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
 #mode-label, #help-hint {
   position: absolute;
   bottom: 16px;
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   font-size: 0.72rem;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -163,7 +238,7 @@ h1 {
   flex-wrap: wrap;
 }
 #round-timer {
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   font-size: 0.8rem;
   letter-spacing: 0.25em;
   text-transform: uppercase;
@@ -192,21 +267,20 @@ h1 {
 #victory.leaving { animation: victory-out 1.2s ease both; }
 #victory h2 {
   font-family: var(--title-font);
-  font-weight: 800;
-  font-size: clamp(2rem, 6vw, 4.2rem);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-weight: normal;
+  font-size: clamp(2.2rem, 6.5vw, 4.6rem);
+  letter-spacing: 0.06em;
   margin: 0.2em 0;
   color: #f8ead6;
   text-shadow: 0 0 40px rgba(255, 140, 60, 0.55), 0 2px 0 #000;
 }
 .victory-eyebrow, #victory-scores {
   font-style: italic;
-  font-size: clamp(1rem, 2.2vw, 1.35rem);
+  font-size: clamp(0.9rem, 1.8vw, 1.1rem);
   color: var(--ink-dim);
   margin: 0;
 }
-#victory-scores { font-style: normal; font-family: var(--title-font); font-size: 0.85rem; letter-spacing: 0.15em; margin-top: 1rem; }
+#victory-scores { font-style: normal; font-family: var(--ui-font); font-size: 0.85rem; letter-spacing: 0.15em; margin-top: 1rem; }
 @keyframes victory-in {
   from { opacity: 0; letter-spacing: 0.4em; }
   to { opacity: 1; }
@@ -222,7 +296,7 @@ h1 {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   font-size: 0.72rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -235,7 +309,7 @@ h1 {
   display: flex;
   justify-content: space-between;
   margin-top: 4px;
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   font-size: 0.62rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -251,7 +325,7 @@ h1 {
   padding: 4px 10px;
   background: rgba(10, 6, 5, 0.55);
   border: 1px solid var(--line);
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   font-size: 0.66rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -295,7 +369,7 @@ h1 {
   transform: translate(-50%, -8px);
   max-width: calc(100% - 32px);
   text-align: center;
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   letter-spacing: 0.12em;
   font-size: clamp(0.9rem, 2vw, 1.15rem);
   color: #f4e7d4;
@@ -327,11 +401,13 @@ h1 {
 }
 .help-panel h2 {
   font-family: var(--title-font);
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  font-size: 1rem;
-  margin: 0 0 16px;
-  color: var(--ember);
+  font-weight: normal;
+  letter-spacing: 0.08em;
+  font-size: 2rem;
+  text-align: center;
+  margin: 0 0 0.6rem;
+  color: #f4e7d4; /* same cream and warm glow as the main title and the Lobby */
+  text-shadow: 0 0 30px rgba(255, 120, 50, 0.35), 0 2px 0 #000;
 }
 .help-row {
   display: grid;
@@ -339,14 +415,14 @@ h1 {
   gap: 12px;
   padding: 6px 0;
   border-bottom: 1px solid rgba(233, 220, 203, 0.08);
-  font-size: 1.05rem;
+  font-size: 0.95rem;
 }
-.help-key { font-family: var(--title-font); font-size: 0.8rem; letter-spacing: 0.08em; color: #f4e7d4; padding-top: 2px; }
-.help-foot { margin: 14px 0 0; color: var(--ink-dim); font-size: 0.95rem; }
-.help-rule { padding: 4px 0; font-size: 1rem; font-style: italic; color: var(--ink-dim); }
+.help-key { font-family: var(--ui-font); font-size: 0.8rem; letter-spacing: 0.08em; color: #f4e7d4; padding-top: 2px; }
+.help-foot { margin: 14px 0 0; color: var(--ink-dim); font-size: 0.85rem; text-align: center; }
+.help-rule { padding: 4px 0; font-size: 0.9rem; font-style: italic; color: var(--ink-dim); }
 .help-rule:last-of-type { margin-bottom: 10px; }
 @media (max-width: 480px) {
-  .help-row { grid-template-columns: 1fr; gap: 2px; }
+  .help-row, .howto-panel .help-row { grid-template-columns: 1fr; gap: 2px; }
 }
 
 /* Performance readout (P). */
@@ -354,7 +430,7 @@ h1 {
   position: fixed;
   left: 16px;
   bottom: 44px;
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   font-size: 0.7rem;
   letter-spacing: 0.12em;
   color: var(--ink-dim);
@@ -371,7 +447,7 @@ h1 {
   place-items: center;
   padding: 24px;
   text-align: center;
-  font-size: 1.3rem;
+  font-size: 1.1rem;
   background: #0b0706;
   z-index: 20;
 }
@@ -396,21 +472,30 @@ h1 {
   box-shadow: 0 0 60px rgba(0, 0, 0, 0.6);
 }
 .lobby-panel h2, .lobby-panel h3 {
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   letter-spacing: 0.15em;
   text-transform: uppercase;
   margin: 0 0 0.6rem;
 }
-.lobby-panel h2 { font-size: 1.6rem; color: #f4e7d4; }
+.lobby-panel h2 {
+  font-family: var(--title-font);
+  font-weight: normal;
+  text-transform: none;
+  letter-spacing: 0.08em;
+  font-size: 2rem;
+  text-align: center;
+  color: #f4e7d4;
+  text-shadow: 0 0 30px rgba(255, 120, 50, 0.35), 0 2px 0 #000;
+}
 .lobby-panel h3 { font-size: 0.9rem; color: var(--ink-dim); margin-top: 1.4rem; }
-.lobby-status { font-size: 1.05rem; margin: 0 0 1rem; }
+.lobby-status { font-size: 0.95rem; margin: 0 0 1rem; }
 .lobby-status.offline { color: var(--ember); font-style: italic; }
-.lobby-note { color: var(--ink-dim); font-size: 1rem; margin: 0.4rem 0; }
+.lobby-note { color: var(--ink-dim); font-size: 0.9rem; margin: 0.4rem 0; }
 .lobby-error { color: #ff7a5c; min-height: 1.2em; margin: 0.8rem 0 0; }
 .lobby-empty { color: var(--ink-dim); font-style: italic; margin: 0.3rem 0; }
 
 .lobby-panel button {
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   font-size: 0.78rem;
   letter-spacing: 0.15em;
   text-transform: uppercase;
@@ -430,7 +515,7 @@ h1 {
 .lobby-wide { width: 100%; margin-top: 0.6rem; }
 
 .lobby-panel input[type="text"], .lobby-pin-entry input {
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   font-size: 0.95rem;
   letter-spacing: 0.12em;
   color: var(--ink);
@@ -440,7 +525,7 @@ h1 {
 }
 .lobby-panel input:focus { outline: none; border-color: var(--ember); }
 .lobby-panel input:disabled { opacity: 0.4; }
-.lobby-field { display: flex; flex-direction: column; gap: 6px; color: var(--ink-dim); font-size: 1rem; }
+.lobby-field { display: flex; flex-direction: column; gap: 6px; color: var(--ink-dim); font-size: 0.9rem; }
 #lobby-pin, .lobby-pin-entry input { width: 5.5em; text-transform: uppercase; text-align: center; }
 
 .lobby-create { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 0.9rem; }
@@ -458,13 +543,13 @@ h1 {
   background: rgba(0, 0, 0, 0.25);
 }
 .lobby-room-info { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.lobby-room-name { font-family: var(--title-font); letter-spacing: 0.08em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lobby-room-meta { color: var(--ink-dim); font-size: 0.95rem; }
+.lobby-room-name { font-family: var(--ui-font); letter-spacing: 0.08em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby-room-meta { color: var(--ink-dim); font-size: 0.85rem; }
 .lobby-pin-entry { display: flex; gap: 8px; width: 100%; justify-content: flex-end; }
 
 #room-members { list-style: none; padding: 0; margin: 0.8rem 0; display: flex; flex-direction: column; gap: 6px; }
 #room-members li {
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   letter-spacing: 0.08em;
   padding: 8px 12px;
   border-left: 3px solid var(--player-color);
@@ -478,7 +563,7 @@ h1 {
   bottom: 16px;
   left: 50%;
   transform: translateX(-50%);
-  font-family: var(--title-font);
+  font-family: var(--ui-font);
   font-size: 0.72rem;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -490,3 +575,123 @@ h1 {
 }
 #net-status:empty { display: none; }
 .belief.departed { opacity: 0.4; }
+
+/* =============================================================
+   Rune accents (decoration only). The runes are Elder Futhark letters.
+   ============================================================= */
+
+/* "hand of the gods" written in runes above the title, softly glowing. */
+.rune-line {
+  font-family: var(--rune-font);
+  font-size: clamp(1rem, 2.4vw, 1.5rem);
+  letter-spacing: 0.5em;
+  margin: 0 0 0.4rem;
+  padding-left: 0.5em; /* balances the spacing after the last rune */
+  color: var(--rune-color);
+  animation: rune-breathe 4s ease-in-out infinite;
+}
+
+/* A line with one rune in the middle:  ─────── ᛟ ─────── */
+.rune-rule {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(360px, 80%);
+  margin: 0.5rem auto 0.9rem;
+  font-family: var(--rune-font);
+  font-size: 1.1rem;
+  color: var(--rune-color);
+}
+.rune-rule::before,
+.rune-rule::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+}
+.rune-rule::before { background: linear-gradient(to right, transparent, var(--line)); }
+.rune-rule::after { background: linear-gradient(to left, transparent, var(--line)); }
+.rune-rule span {
+  animation: rune-breathe 4s ease-in-out infinite;
+}
+
+/* Small rune marks around the little lines above titles. */
+.eyebrow::before,
+.eyebrow::after {
+  font-family: var(--rune-font);
+  letter-spacing: 0;
+  color: var(--rune-color);
+  opacity: 0.75;
+  text-shadow: 0 0 8px var(--rune-glow);
+}
+.eyebrow::before { content: '\16DD'; margin-right: 0.9em; } /* ᛝ */
+.eyebrow::after { content: '\16DD'; margin-left: 0.9em; }
+
+/* A rune on each start button: ᚺ for the hand, ᛗ for the mouse. */
+.buttons button::before {
+  font-family: var(--rune-font);
+  margin-right: 0.8em;
+  color: var(--rune-color);
+  opacity: 0.6;
+  transition: opacity 0.25s, text-shadow 0.25s;
+}
+.buttons button[data-mode="webcam"]::before { content: '\16BA'; }
+.buttons button[data-mode="mouse"]::before { content: '\16D7'; }
+/* …and ᚨ (the rune of wisdom and words) on "How to play". */
+#howto-open::before {
+  content: '\16A8';
+  font-family: var(--rune-font);
+  margin-right: 0.8em;
+  color: var(--rune-color);
+  opacity: 0.6;
+  text-shadow: 0 0 8px var(--rune-glow);
+  transition: opacity 0.25s;
+}
+#howto-open:hover::before, #howto-open:focus-visible::before { opacity: 1; }
+.buttons button:hover:not(:disabled)::before,
+.buttons button:focus-visible::before {
+  opacity: 1;
+  text-shadow: 0 0 4px var(--rune-glow), 0 0 14px var(--rune-glow);
+}
+
+/* Corner runes on the lobby and help panels, carved into the frame. */
+.lobby-panel, .help-panel { position: relative; }
+.lobby-panel::before, .lobby-panel::after,
+.help-panel::before, .help-panel::after {
+  position: absolute;
+  font-family: var(--rune-font);
+  font-size: 0.9rem;
+  color: var(--rune-color);
+  opacity: 0.5;
+  text-shadow: 0 0 8px var(--rune-glow);
+  pointer-events: none;
+}
+.lobby-panel::before, .help-panel::before { content: '\16C9'; top: 8px; left: 10px; }     /* ᛉ */
+.lobby-panel::after, .help-panel::after { content: '\16C9'; bottom: 8px; right: 10px; }    /* ᛉ */
+
+/* The round timer sits between two ᛃ runes (the rune of the year: time). */
+#round-timer:not(:empty)::before,
+#round-timer:not(:empty)::after {
+  content: '\16C3';
+  font-family: var(--rune-font);
+  color: var(--rune-color);
+  opacity: 0.8;
+  text-shadow: 0 0 8px var(--rune-glow);
+  margin: 0 0.7em;
+}
+
+/* Joined gods in a room get a rune before their name. */
+#room-members li::before {
+  content: '\16DF'; /* ᛟ */
+  font-family: var(--rune-font);
+  color: var(--player-color);
+  margin-right: 0.7em;
+}
+
+/* A slow breathing light-blue glow. */
+@keyframes rune-breathe {
+  0%, 100% { opacity: 0.6; text-shadow: 0 0 3px var(--rune-glow), 0 0 8px var(--rune-glow); }
+  50% { opacity: 1; text-shadow: 0 0 4px var(--rune-glow), 0 0 18px var(--rune-glow); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rune-line, .rune-rule span { animation: none; }
+}

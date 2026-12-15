@@ -148,6 +148,33 @@ function withNormals(geometry) {
   return g;
 }
 
+// The glowing runes that float above each city's shrine, one per seat
+// at the table (Elder Futhark). Each is a list of straight strokes from
+// [x1, y1] to [x2, y2], in a box about 1.5 wide and 2.4 tall.
+const SHRINE_RUNES = [
+  // ᛉ Algiz: protection
+  [[[0, -1.2], [0, 1.2]], [[0, 0.15], [-0.75, 1.2]], [[0, 0.15], [0.75, 1.2]]],
+  // ᛏ Tiwaz: victory
+  [[[0, -1.2], [0, 1.2]], [[0, 1.2], [-0.7, 0.45]], [[0, 1.2], [0.7, 0.45]]],
+  // ᛟ Othala: home and heritage
+  [[[0, 1.2], [0.65, 0.45]], [[0, 1.2], [-0.65, 0.45]], [[0.65, 0.45], [-0.6, -1.2]], [[-0.65, 0.45], [0.6, -1.2]]],
+  // ᚦ Thurisaz: the giant's thorn
+  [[[-0.35, -1.2], [-0.35, 1.2]], [[-0.35, 0.65], [0.45, 0]], [[0.45, 0], [-0.35, -0.65]]],
+];
+
+// Builds a rune as one solid shape: every stroke is a thin bar, a little
+// longer than the stroke so the corners join cleanly.
+function runeGeometry(strokes, thickness = 0.26) {
+  const bars = strokes.map(([[x1, y1], [x2, y2]]) => {
+    const length = Math.hypot(x2 - x1, y2 - y1) + thickness;
+    const bar = new THREE.BoxGeometry(thickness, length, thickness);
+    bar.rotateZ(Math.atan2(y2 - y1, x2 - x1) - Math.PI / 2);
+    bar.translate((x1 + x2) / 2, (y1 + y2) / 2, 0);
+    return withNormals(bar);
+  });
+  return merge(bars);
+}
+
 export class City {
   constructor(player, cityState) {
     this.player = player;
@@ -272,28 +299,20 @@ export class City {
     this.glowMaterial = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: 2.2, roughness: 0.4 });
     shrine.add(new THREE.Mesh(merge(glow.map(withNormals)), this.glowMaterial));
 
-    // Floating crystal of belief, with a brighter core inside and three
-    // shards circling it.
+    // A glowing rune of belief floats above the obelisk, slowly turning.
+    // Each city has its own rune (by seat). It is drawn twice: a bright
+    // white-hot core inside a slightly larger shell in the owner's color.
     this.crystalGroup = new THREE.Group();
     this.crystalGroup.position.y = 10.2;
     shrine.add(this.crystalGroup);
-    const crystalMaterial = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: 4, roughness: 0.3, flatShading: true });
-    this.crystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.0, 0), crystalMaterial);
-    this.crystal.scale.set(0.8, 1.4, 0.8);
-    this.crystalGroup.add(this.crystal);
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0),
-      new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(3) }));
-    core.scale.set(1, 1.5, 1);
+    const strokes = SHRINE_RUNES[(this.player.slot ?? 0) % SHRINE_RUNES.length];
+    const runeMaterial = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: 4, roughness: 0.3 });
+    this.rune = new THREE.Mesh(runeGeometry(strokes, 0.3), runeMaterial);
+    this.crystalGroup.add(this.rune);
+    const core = new THREE.Mesh(runeGeometry(strokes, 0.16),
+      new THREE.MeshBasicMaterial({ color: color.clone().lerp(new THREE.Color(1, 1, 1), 0.5).multiplyScalar(3) }));
+    core.scale.z = 2.2; // pokes out of the front and back, so it shows from both sides
     this.crystalGroup.add(core);
-    this.shards = new THREE.Group();
-    const shardGeometry = new THREE.OctahedronGeometry(0.22, 0);
-    for (const [x, z, a] of ring(3, 1.7)) {
-      const shard = new THREE.Mesh(shardGeometry, crystalMaterial);
-      shard.position.set(x, Math.sin(a * 2) * 0.4, z);
-      shard.scale.set(0.7, 1.4, 0.7);
-      this.shards.add(shard);
-    }
-    this.crystalGroup.add(this.shards);
 
     // Two slowly turning halos.
     const haloMaterial = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: 2.5 });
@@ -402,10 +421,9 @@ export class City {
   update(dt, time) {
     windowUniforms.uTime.value = time;
     this._syncBuildings(dt);
-    // The shrine's crystal hovers and turns.
+    // The shrine's rune hovers and turns.
     this.crystalGroup.rotation.y = time * 0.6;
     this.crystalGroup.position.y = 10.2 + Math.sin(time * 1.2) * 0.3;
-    this.shards.rotation.y = -time * 1.1;
     this.halo.rotation.z = time * 0.25;
     this.halo2.rotation.x = 1.2 + Math.sin(time * 0.3) * 0.25;
     this.halo2.rotation.y = time * -0.18;
