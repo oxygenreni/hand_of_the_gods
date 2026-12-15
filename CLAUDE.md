@@ -220,6 +220,8 @@ only, user-chosen exception to "no assets"); every other text is **Arial** (`--u
 Elder Futhark runes (aria-hidden) via Noto Sans Runic: rune line + `.rune-rule` dividers in index.html,
 pseudo-element runes in style.css (eyebrows, start buttons, panel corners, round timer, room members).
 Rune color: plain light blue (`--rune-color`) with a light-blue glow (`--rune-glow`, `rune-breathe`).
+Menu buttons (start, How to play + tabs, lobby): rustic chipped-stone frame = SVG data-URI `border-image`
+(`--frame`, `--frame-hot` on hover/active, `fill` keyword = stone fill), glow via `filter: drop-shadow`.
 
 ## How to work with this user (from spec §0 + session)
 - Artist, not an experienced programmer. Vibe-coded Creative Coding & Net Art final.

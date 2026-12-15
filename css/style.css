@@ -695,3 +695,83 @@ h1 {
 @media (prefers-reduced-motion: reduce) {
   .rune-line, .rune-rule span { animation: none; }
 }
+
+/* =============================================================
+   Rustic menu buttons: a rough, chipped stone frame with a thin
+   carved inner line, drawn by a small SVG picture (border-image).
+   The middle of the picture is the button's dark stone fill.
+   Hover / selected: the frame glows ember orange.
+   ============================================================= */
+:root {
+  --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60' viewBox='0 0 60 60'%3E%3Cpolygon points='6,1 18,2 27,1.2 38,2 47,1 54,1.6 59,6 58.2,17 59,28 58.3,40 59,49 58.4,54 54,59 43,58.2 31,59 20,58.3 9,59 6,58.6 1,54 1.8,42 1,31 1.7,19 1,9 1.5,6' fill='rgba(22,15,12,0.82)' stroke='%237a6a55' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpolygon points='8,5 52,5 55,8 55,52 52,55 8,55 5,52 5,8' fill='none' stroke='rgba(233,220,203,0.18)' stroke-width='0.7'/%3E%3Cpath d='M47 1 l3 2.2 l2.5 -1.8' fill='none' stroke='%237a6a55' stroke-width='0.8'/%3E%3Cpath d='M9 59 l2.4 -2.4 l2.2 2' fill='none' stroke='%237a6a55' stroke-width='0.8'/%3E%3C/svg%3E");
+  --frame-hot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60' viewBox='0 0 60 60'%3E%3Cpolygon points='6,1 18,2 27,1.2 38,2 47,1 54,1.6 59,6 58.2,17 59,28 58.3,40 59,49 58.4,54 54,59 43,58.2 31,59 20,58.3 9,59 6,58.6 1,54 1.8,42 1,31 1.7,19 1,9 1.5,6' fill='rgba(34,20,14,0.88)' stroke='%23ff8a3d' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpolygon points='8,5 52,5 55,8 55,52 52,55 8,55 5,52 5,8' fill='none' stroke='rgba(255,170,110,0.45)' stroke-width='0.7'/%3E%3Cpath d='M47 1 l3 2.2 l2.5 -1.8' fill='none' stroke='%23ff8a3d' stroke-width='0.8'/%3E%3Cpath d='M9 59 l2.4 -2.4 l2.2 2' fill='none' stroke='%23ff8a3d' stroke-width='0.8'/%3E%3C/svg%3E");
+}
+.buttons button,
+.howto-button,
+.howto-tab,
+.lobby-panel button {
+  border: 9px solid transparent;
+  border-image: var(--frame) 12 fill / 9px stretch;
+  background: none;
+  box-shadow: none;
+  text-shadow: 0 1px 0 #000;
+}
+.buttons button { padding: 8px 18px; }
+.howto-button { padding: 4px 14px; }
+.howto-tab { padding: 3px 8px; }
+.lobby-panel button { padding: 2px 8px; }
+.buttons button:hover:not(:disabled), .buttons button:focus-visible,
+.howto-button:hover, .howto-button:focus-visible,
+.howto-tab:hover, .howto-tab:focus-visible, .howto-tab.active,
+.lobby-panel button:hover:not(:disabled), .lobby-panel button:focus-visible {
+  border-image: var(--frame-hot) 12 fill / 9px stretch;
+  box-shadow: none;
+  /* The glow follows the chipped outline (a box-shadow would be square). */
+  filter: drop-shadow(0 0 8px rgba(255, 120, 50, 0.45));
+}
+
+/* ---------- The same chipped-stone frame on everything in the game ----------
+   (score bars, miracle chips, corner labels, panels, room rows, inputs).
+   Small things get a thinner frame so they stay compact. */
+
+/* Big panels and the score bars: the full frame. */
+.belief,
+.help-panel,
+.lobby-panel,
+.lobby-room-row {
+  border: 9px solid transparent;
+  border-image: var(--frame) 12 fill / 9px stretch;
+  background: none;
+}
+.belief { padding: 0 2px 2px; }
+.help-panel { padding: 16px 20px; box-shadow: none; filter: drop-shadow(0 0 24px rgba(0, 0, 0, 0.6)); }
+.lobby-panel { padding: 18px 20px; box-shadow: none; filter: drop-shadow(0 0 24px rgba(0, 0, 0, 0.6)); }
+.lobby-room-row { padding: 2px 4px; }
+
+/* Small labels and chips: a thinner frame. */
+.miracle,
+#mode-label,
+#help-hint,
+#net-status,
+#webcam-preview,
+.lobby-panel input[type="text"],
+.lobby-pin-entry input {
+  border: 6px solid transparent;
+  border-image: var(--frame) 12 fill / 6px stretch;
+  background: none;
+}
+.miracle { padding: 0 6px; }
+#mode-label, #help-hint, #net-status { padding: 1px 6px; }
+.lobby-panel input[type="text"], .lobby-pin-entry input { padding: 3px 5px; }
+#webcam-preview { background: #000; background-clip: padding-box; box-shadow: none; } /* the video fills the middle */
+
+/* A miracle being used, or a typed-in box in focus: the frame glows. */
+.miracle.active,
+.lobby-panel input:focus {
+  border-image: var(--frame-hot) 12 fill / 6px stretch;
+  box-shadow: none;
+  filter: drop-shadow(0 0 6px rgba(255, 120, 50, 0.45));
+}
+
+/* A power that failed: the score bar shakes and flashes red. */
+.belief.failed { filter: drop-shadow(0 0 8px rgba(255, 59, 47, 0.8)); }

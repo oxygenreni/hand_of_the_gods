@@ -124,6 +124,12 @@ export class UI {
   // A short message in the middle-top of the screen.
   showMessage(text, seconds = 3) {
     this.message.textContent = text;
+    // Sit just below the score bars, timer and miracle chips, so it never
+    // covers them (their height depends on the screen size).
+    const bar = document.getElementById('top-bar');
+    const hudShown = !document.getElementById('hud').classList.contains('hidden');
+    if (bar && hudShown) this.message.style.top = `${Math.round(bar.getBoundingClientRect().bottom + 18)}px`;
+    else this.message.style.top = '';
     this.message.classList.add('visible');
     clearTimeout(this.messageTimer);
     this.messageTimer = setTimeout(() => this.message.classList.remove('visible'), seconds * 1000);
@@ -175,7 +181,9 @@ export class UI {
           <div class="belief-top"><span class="belief-name"></span><span class="belief-people"></span></div>
           <div class="belief-track"><div class="belief-fill"></div></div>
           <div class="belief-bottom"><span>belief</span><span class="belief-value"></span></div>`;
-        el.querySelector('.belief-name').textContent = player.id === localId ? `${player.name} (you)` : player.name;
+        // Add "(you)" after your own name, unless your name is already "You".
+        const mine = player.id === localId && player.name.trim().toLowerCase() !== 'you';
+        el.querySelector('.belief-name').textContent = mine ? `${player.name} (you)` : player.name;
         this.bars.set(player.id, {
           el,
           fill: el.querySelector('.belief-fill'),
